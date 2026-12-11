@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=410"/>
+<link rel="stylesheet" href="src/styles.css?v=411"/>
 
 </head>
 <body autocomplete="off">
@@ -27,6 +27,15 @@
     <button type="button" onclick="go('settings')" style="background:transparent;border:1px solid var(--bdr);color:var(--amber);border-radius:4px;padding:3px 8px;font-size:14px;cursor:pointer">&#9881;</button>
     <button type="button" onclick="enterKey()" id="key-btn" style="background:transparent;border:1px solid var(--bdr);color:var(--dim);border-radius:4px;padding:3px 8px;font-size:10px;font-family:Barlow Condensed,sans-serif;font-weight:700;cursor:pointer;z-index:101;position:relative">KEY</button>
   </div>
+</div>
+
+<div id="proxy-key-prompt" class="err-box" style="display:none;margin:8px 10px 0">
+  <div style="font-weight:700;margin-bottom:2px">Enter the CapStone key</div>
+  <div id="proxy-key-prompt-reason" style="margin-bottom:6px"></div>
+  <form autocomplete="off" onsubmit="return false" style="display:flex;gap:6px;flex-wrap:wrap;margin:0">
+    <input id="proxy-key-prompt-input" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste the CapStone key" style="flex:1;min-width:160px"/>
+    <button type="button" class="bp bsm" onclick="saveProxyKeyFromPrompt()">Save</button>
+  </form>
 </div>
 
 <div id="tabbar" class="tabbar-scroll">
@@ -1019,7 +1028,7 @@
     <div style="font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:8px">Zoho OAuth stays on Netlify only. CapStone authenticates to the proxy with an app secret (<code>CAPSTONE_APP_SECRET</code>). After proxy changes: Netlify → Deploys → <strong>Clear cache and deploy site</strong>. CapStone v357+ needs proxy build 287+.</div>
     <div id="zoho-proxy-status" style="font-size:12px;color:var(--amber);margin-bottom:8px;line-height:1.5">Not checked yet — tap Check Zoho Proxy</div>
     <button type="button" class="bp bfull" onclick="checkZohoProxyDeploy()" style="margin-bottom:12px">Check Zoho Proxy</button>
-    <div style="font-size:12px;color:var(--dim);margin-bottom:6px">Proxy app secret override (optional — leave blank to use the build default)</div>
+    <div style="font-size:12px;color:var(--dim);margin-bottom:6px">CapStone key for this device — there is no key built into the app. Clearing it leaves this device with no key, and the "Enter the CapStone key" box reappears.</div>
     <form autocomplete="off" onsubmit="return false" style="margin:0"><input id="proxy-secret-input" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="fp_proxy_secret" style="margin-bottom:8px"></form>
     <button type="button" class="bg bfull" onclick="saveProxyAppSecret()" style="margin-bottom:12px">Save Proxy Secret on This Device</button>
     <button class="bg bfull" data-cap="destructive" onclick="resetAppCache()" style="margin-bottom:8px">Reset App Cache &amp; Reload</button>
@@ -1231,8 +1240,8 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=410"></script>
-<script src="src/app.js?v=410"></script>
+<script src="src/accounts-map.js?v=411"></script>
+<script src="src/app.js?v=411"></script>
 
 </body>
 </html>

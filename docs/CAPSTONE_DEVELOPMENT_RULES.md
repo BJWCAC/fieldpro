@@ -564,6 +564,7 @@ node tests/copy-capture-to-deals.js
 node tests/wo-tab.js
 node tests/asset-duplicate-serial.js
 node tests/results-tab.js
+node tests/proxy-key.js
 git diff --check
 ```
 
