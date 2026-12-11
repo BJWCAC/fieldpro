@@ -25,7 +25,7 @@ The whitelist of `localStorage` keys backed up / restored:
 | `fp_key_sync_auto_restore` | Auto-restore missing keys on startup (on unless turned off) |
 | `fp_asset_auto_research` | Auto research & prefill after nameplate extract |
 | `fp_asset_bg_specs` | Research Model_AI_Specs in background after asset save |
-| `fp_proxy_secret` | Optional per-device CapStone↔zoho-proxy app secret override |
+| `fp_proxy_secret` | The CapStone key (CapStone↔zoho-proxy app secret) — there is no copy of it in the code; every device needs one |
 
 Reports, capture drafts, photos, deal cache, and History are **not** synced — they
 stay on the device.
@@ -33,6 +33,14 @@ stay on the device.
 **Not synced (device-only):** `fp_sync_pass` — the passphrase stays on each phone
 for security. You must enter/save the same passphrase on every device before Restore
 works.
+
+**`fp_proxy_secret` never goes backwards.** A Restore (manual or auto) only ever writes
+the CapStone key onto a device that has none saved yet, or replaces one with a cloud
+backup proven newer (by when it was pushed) than this device's own save. It is never
+replaced with an empty value or with an older one — `applyProxySecretFromSync()` in
+`src/app.js` enforces this. If Netlify's `CAPSTONE_APP_SECRET` is rotated, enter the new
+key on each device directly (the "Enter the CapStone key" box or Settings →
+Troubleshooting) rather than relying on sync to carry it.
 
 ## How a technician uses it
 

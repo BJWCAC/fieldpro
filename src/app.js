@@ -1,7 +1,10 @@
 var PROXY="https://dulcet-sherbet-40f8f6.netlify.app/.netlify/functions/zoho-proxy";
-// Must match Netlify env CAPSTONE_APP_SECRET. Override per device with localStorage fp_proxy_secret.
+// No secret lives in this file — the repo and the GitHub Pages site are public. The CapStone
+// key is set only in Netlify (CAPSTONE_APP_SECRET) and in each device's own localStorage
+// (fp_proxy_secret, entered once per device — see saveProxySecretCore / the CapStone key box).
 // This is a CapStone↔proxy gate key — not a Zoho credential. Zoho OAuth stays server-side only.
-var PROXY_APP_SECRET="61849deda9adf77577f134c4ca35b080667a96d7cae0281a";
+var PROXY_APP_SECRET="";
+var fpProxyUnauthorized=false;
 var API_KEY="";
 var GEMINI_API_KEY="";
 var GEMINI_MODEL="gemini-2.5-flash";
@@ -32,6 +35,41 @@ function zohoProxyBody(obj){
 }
 async function zohoProxyFetch(payload,timeoutMs){
   return fetchWithTimeout(PROXY,{method:"POST",headers:zohoProxyHeaders(),body:JSON.stringify(zohoProxyBody(payload))},timeoutMs||ZOHO_FETCH_MS);
+}
+// ---- CapStone key box: every user, not only admin, when no key is saved or the proxy says Unauthorized ----
+function proxyKeyIsSaved(){try{return !!String(localStorage.getItem("fp_proxy_secret")||"").trim();}catch(e){return false;}}
+function proxySecretSavedAtMs(){try{return parseInt(localStorage.getItem("fp_proxy_secret_saved_at")||"0",10)||0;}catch(e){return 0;}}
+function markProxySecretSavedNow(){try{localStorage.setItem("fp_proxy_secret_saved_at",String(Date.now()));}catch(e){}}
+function proxyKeyPromptShouldShow(hasSavedKey,unauthorized){return !hasSavedKey||!!unauthorized;}
+function proxyKeyPromptReasonText(hasSavedKey,unauthorized){
+  if(unauthorized)return "The saved CapStone key was rejected by the proxy — enter the current key.";
+  if(!hasSavedKey)return "No CapStone key is saved on this device yet — enter the current key.";
+  return "";
+}
+function refreshProxyKeyPromptVisibility(){
+  var box=el("proxy-key-prompt");if(!box)return;
+  var hasSavedKey=proxyKeyIsSaved();
+  box.style.display=proxyKeyPromptShouldShow(hasSavedKey,fpProxyUnauthorized)?"block":"none";
+  var reason=el("proxy-key-prompt-reason");
+  if(reason)reason.textContent=proxyKeyPromptReasonText(hasSavedKey,fpProxyUnauthorized);
+}
+// A restore from Key Sync must never replace a saved key with an empty value, or with an older
+// one — an existing local save (tracked by fp_proxy_secret_saved_at) is only replaced by a cloud
+// backup proven newer than it; a device with no key saved yet always accepts the cloud value.
+function applyProxySecretFromSync(incoming,backupUpdatedAt){
+  var v=(incoming==null?"":String(incoming)).trim();
+  if(!v)return false;
+  if(!proxyKeyIsSaved()){
+    try{localStorage.setItem("fp_proxy_secret",v);}catch(e){return false;}
+    markProxySecretSavedNow();
+    return true;
+  }
+  var backupMs=backupUpdatedAt?new Date(backupUpdatedAt).getTime():0;
+  var localMs=proxySecretSavedAtMs();
+  if(!backupMs||!localMs||backupMs<=localMs)return false;
+  try{localStorage.setItem("fp_proxy_secret",v);}catch(e){return false;}
+  markProxySecretSavedNow();
+  return true;
 }
 var SEC_LABELS=["1. Site Visit Summary","2. Equipment / Systems Serviced","3. Work Performed","4. Calibration Results & Readings","5. Findings & Observations","6. Issues / Deficiencies","7. Recommendations & Next Steps","8. Follow-Up Required","9. Materials / Parts Used","10. Parts Needed / Recommended"];
 var SEC_IDS=["sec1","sec2","sec3","sec4","sec5","sec6","sec7","sec8","sec9","sec10"];
@@ -374,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null};
-var FP_VERSION="409";
+var FP_VERSION="410";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1756,17 +1794,33 @@ function saveApiKey(){
   try{localStorage.setItem("fp_api_key",k);}catch(e){if(err)err.textContent="Could not save: "+e.message;return;}
   setKeyUI(true);closeKeyModal();showToast("API key saved"+keySyncCrossDeviceHint(),keySyncReady()?3000:7000);scheduleKeySyncAutoPush();
 }
+function saveProxySecretCore(raw,opts){
+  opts=opts||{};
+  var v=(raw||"").trim();
+  try{
+    if(v){localStorage.setItem("fp_proxy_secret",v);markProxySecretSavedNow();}
+    else{localStorage.removeItem("fp_proxy_secret");try{localStorage.removeItem("fp_proxy_secret_saved_at");}catch(e2){}}
+  }catch(e){if(!opts.silent)showToast("Could not save CapStone key",4000);return false;}
+  A.zohoToken=null;A.zohoTokenExpiresAt=0;clearZohoTokenCache();
+  fpProxyUnauthorized=false;
+  if(typeof refreshProxyKeyPromptVisibility==="function")refreshProxyKeyPromptVisibility();
+  if(!opts.silent)showToast(v?"CapStone key saved on this device":"CapStone key cleared from this device",4000);
+  scheduleKeySyncAutoPush();
+  return true;
+}
 function saveProxyAppSecret(){
   var inp=el("proxy-secret-input");
+  var ok=saveProxySecretCore(inp&&inp.value);
+  if(ok&&inp)inp.value="";
+}
+function saveProxyKeyFromPrompt(){
+  var inp=el("proxy-key-prompt-input");
   var v=(inp&&inp.value||"").trim();
-  try{
-    if(v)localStorage.setItem("fp_proxy_secret",v);
-    else localStorage.removeItem("fp_proxy_secret");
-  }catch(e){showToast("Could not save proxy secret",4000);return;}
-  A.zohoToken=null;A.zohoTokenExpiresAt=0;clearZohoTokenCache();
-  if(inp)inp.value="";
-  showToast(v?"Proxy secret saved on this device":"Proxy secret cleared — using build default",4000);
-  scheduleKeySyncAutoPush();
+  if(!v){showToast("Paste the CapStone key first",3500);return;}
+  if(saveProxySecretCore(v)){
+    if(inp)inp.value="";
+    showToast("CapStone key saved on this device",3000);
+  }
 }
 function showDealsErr(msg){
   var d=el("deals-err");if(!d)return;
@@ -1827,6 +1881,7 @@ function bootApp(){
     }
     applyCachedOrgPolicy();
     applyRbac();
+    if(typeof refreshProxyKeyPromptVisibility==="function")refreshProxyKeyPromptVisibility();
     go("deals");
     var fv=el("fp-ver");if(fv)fv.textContent=FP_VERSION;
     var hv=el("hdr-ver");if(hv)hv.textContent="v"+FP_VERSION;
@@ -2335,10 +2390,15 @@ async function refreshZohoToken(force){
         A.zohoToken="server";
         A.zohoTokenExpiresAt=Date.now()+(parseInt(d.expires_in,10)||3600)*1000;
         clearZohoTokenCache();
+        fpProxyUnauthorized=false;
+        if(typeof refreshProxyKeyPromptVisibility==="function")refreshProxyKeyPromptVisibility();
         return true;
       }
       A.zohoRefreshError=String(d.error||d.error_description||d.message||("HTTP "+r.status+(txt?": "+txt.substring(0,100):""))).trim();
-      if(r.status===401||r.status===403)A.zohoRefreshError=A.zohoRefreshError||"Unauthorized — CapStone app secret rejected by proxy";
+      if(r.status===401||r.status===403){
+        A.zohoRefreshError=A.zohoRefreshError||"Unauthorized — CapStone key rejected by proxy";
+        fpProxyUnauthorized=true;
+      }
     }catch(e){
       A.zohoRefreshError=e.message||String(e);
     }
@@ -2347,11 +2407,12 @@ async function refreshZohoToken(force){
   }
   A.zohoToken=null;
   A.zohoTokenExpiresAt=0;
+  if(typeof refreshProxyKeyPromptVisibility==="function")refreshProxyKeyPromptVisibility();
   return false;
 }
 function zohoRefreshFailMsg(){
   var err=A.zohoRefreshError||"";
-  if(/CAPSTONE_APP_SECRET|app secret|Unauthorized/i.test(err))return"CapStone proxy secret missing or wrong — set Netlify CAPSTONE_APP_SECRET to match this build (or localStorage fp_proxy_secret), then redeploy the proxy.";
+  if(/CAPSTONE_APP_SECRET|app secret|Unauthorized/i.test(err))return"No CapStone key saved on this device, or the saved key is wrong — enter the current CapStone key below.";
   if(/too many requests|Access Denied|rate limit/i.test(err))return"Zoho rate limit — too many token requests. Wait 10–15 minutes, then tap Refresh once. Do not tap repeatedly.";
   if(err.indexOf("timed out")>=0||err.indexOf("Timeout")>=0)return"Zoho connection timed out — check cell/Wi‑Fi signal and try again.";
   if(/invalid|expired|revoked|REFRESH|OAuth not configured/i.test(err))return"Zoho login expired — contact admin to refresh CapStone OAuth credentials on Netlify.";
@@ -11681,16 +11742,19 @@ function gatherSyncSettings(){
   KEY_SYNC_FIELDS.forEach(function(k){try{var v=localStorage.getItem(k);if(v!=null)out[k]=v;}catch(e){}});
   return out;
 }
-function applySyncSettings(s){
+function applySyncSettings(s,opts){
   if(!s||typeof s!=="object")return 0;
+  opts=opts||{};
   keySyncApplying=true;
   var applied=0;
   try{
     KEY_SYNC_FIELDS.forEach(function(k){
+      if(k==="fp_proxy_secret")return; // never replaced with an empty or older value — see applyProxySecretFromSync
       if(Object.prototype.hasOwnProperty.call(s,k)&&s[k]!=null){
         try{localStorage.setItem(k,String(s[k]));applied++;}catch(e){}
       }
     });
+    if(applyProxySecretFromSync(s.fp_proxy_secret,opts.updatedAt)){applied++;if(typeof refreshProxyKeyPromptVisibility==="function")refreshProxyKeyPromptVisibility();}
     try{var k=localStorage.getItem("fp_api_key");if(k&&k.indexOf("sk-ant")===0){API_KEY=k;setKeyUI(true);}}catch(e){}
     try{var gk=localStorage.getItem("fp_gemini_api_key");if(gk&&isValidGeminiApiKey(gk)){GEMINI_API_KEY=gk;setGeminiKeyUI(true);}}catch(e){}
     A.autoSaveZoho=localStorage.getItem("fp_auto_save_zoho")!=="0";
@@ -11877,7 +11941,7 @@ async function runKeySyncPull(opts){
       return false;
     }
     var toApply=opts.fillMissing?mergeSyncSettingsFillMissing(d.settings):d.settings;
-    var applied=applySyncSettings(toApply);
+    var applied=applySyncSettings(toApply,{updatedAt:d.updatedAt});
     var when=d.updatedAt?new Date(d.updatedAt).toLocaleString():"unknown";
     var fromDev=d.device?" from "+d.device:"";
     if(opts.manual){

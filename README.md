@@ -28,7 +28,7 @@ As of **v357**, Zoho access tokens also stay on the server. CapStone never recei
 CAPSTONE_APP_SECRET
 ```
 
-Set `CAPSTONE_APP_SECRET` to the same value as `PROXY_APP_SECRET` in `src/app.js` (or override per device with Settings → Save Proxy Secret / `localStorage.fp_proxy_secret`). Optional:
+Set `CAPSTONE_APP_SECRET` in Netlify. **The repo and the GitHub Pages site are public, so this value must never be written into `src/app.js` or any other file in the repo.** Each device gets the same value entered once — in the "Enter the CapStone key" box that appears automatically when a device has no key saved or the proxy rejects it, or in Settings → Troubleshooting → Save Proxy Secret — and it is kept in that device's own `localStorage.fp_proxy_secret`. Optional:
 
 ```text
 CAPSTONE_ALLOWED_ORIGINS=https://bjwcac.github.io,http://localhost:8000
