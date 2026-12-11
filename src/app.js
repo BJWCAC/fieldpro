@@ -411,8 +411,8 @@ var REPORT_COPY_CUSTOM_KEY="custom";
 var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
-var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:[],resultsPicklists:{},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{}},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="411";
+var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
+var FP_VERSION="412";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -632,21 +632,34 @@ var FP_VERSION_CHECK_URL="https://raw.githubusercontent.com/BJWCAC/fieldpro/main
 // metadata. Falls back to inline storage when IndexedDB is unavailable.
 var FP_IDB_NAME="capstone_photos";
 var FP_IDB_STORE="photos";
-var FP_IDB_VERSION=1;
+// v2 adds the Results download cache store. The upgrade only ever creates a
+// missing store; it never deletes or changes the photo store.
+var FP_IDB_RESULTS_STORE="results_cache";
+var FP_IDB_VERSION=2;
 var FP_PHOTO_MIN_LEN=100; // shortest plausible photo data URL
 var _fpIdbPromise=null;
 var fpIdbPersistedIds=(typeof Set!=="undefined")?new Set():null;
 function fpIdbMarkPersisted(id){if(fpIdbPersistedIds&&id)fpIdbPersistedIds.add(id);}
 function fpIdbIsPersisted(id){return!!(fpIdbPersistedIds&&id&&fpIdbPersistedIds.has(id));}
 function fpHasPhotoDisplay(d){return typeof d==="string"&&d.length>=FP_PHOTO_MIN_LEN;}
+function fpIdbUpgrade(db){
+  if(!db)return;
+  if(!db.objectStoreNames.contains(FP_IDB_STORE))db.createObjectStore(FP_IDB_STORE,{keyPath:"id"});
+  if(!db.objectStoreNames.contains(FP_IDB_RESULTS_STORE))db.createObjectStore(FP_IDB_RESULTS_STORE,{keyPath:"key"});
+}
 function fpIdbOpen(){
   if(_fpIdbPromise)return _fpIdbPromise;
   _fpIdbPromise=new Promise(function(resolve){
     try{
       if(typeof indexedDB==="undefined"||!indexedDB){resolve(null);return;}
       var req=indexedDB.open(FP_IDB_NAME,FP_IDB_VERSION);
-      req.onupgradeneeded=function(){var db=req.result;if(db&&!db.objectStoreNames.contains(FP_IDB_STORE))db.createObjectStore(FP_IDB_STORE,{keyPath:"id"});};
-      req.onsuccess=function(){resolve(req.result||null);};
+      req.onupgradeneeded=function(){fpIdbUpgrade(req.result);};
+      req.onsuccess=function(){
+        var db=req.result||null;
+        // Another tab opening a newer version must not be blocked by this one.
+        if(db)db.onversionchange=function(){try{db.close();}catch(e){}_fpIdbPromise=null;};
+        resolve(db);
+      };
       req.onerror=function(){resolve(null);};
       req.onblocked=function(){resolve(null);};
     }catch(e){resolve(null);}
@@ -752,6 +765,44 @@ function fpIdbGetBlob(key){
       }catch(e){resolve(null);}
     });
   }).catch(function(){return null;});
+}
+// Results download cache. A re-downloadable copy of Zoho data, so it lives in
+// IndexedDB and never takes localStorage space from History or drafts. All
+// records of one download are written in ONE transaction: it lands whole or
+// not at all, so a failed save leaves the previous copy intact.
+function fpIdbResultsPutMany(records){
+  records=(records||[]).filter(function(r){return r&&r.key;});
+  if(!records.length)return Promise.resolve(true);
+  return fpIdbOpen().then(function(db){
+    if(!db||!db.objectStoreNames.contains(FP_IDB_RESULTS_STORE))return false;
+    return new Promise(function(resolve){
+      try{
+        var tx=db.transaction(FP_IDB_RESULTS_STORE,"readwrite"),store=tx.objectStore(FP_IDB_RESULTS_STORE);
+        records.forEach(function(r){store.put(r);});
+        tx.oncomplete=function(){resolve(true);};
+        tx.onerror=function(){resolve(false);};
+        tx.onabort=function(){resolve(false);};
+      }catch(e){resolve(false);}
+    });
+  }).catch(function(){return false;});
+}
+function fpIdbResultsGetMany(keys){
+  keys=(keys||[]).filter(Boolean);
+  if(!keys.length)return Promise.resolve({});
+  return fpIdbOpen().then(function(db){
+    if(!db||!db.objectStoreNames.contains(FP_IDB_RESULTS_STORE))return{};
+    return new Promise(function(resolve){
+      var out={},pending=keys.length;
+      try{
+        var tx=db.transaction(FP_IDB_RESULTS_STORE,"readonly"),store=tx.objectStore(FP_IDB_RESULTS_STORE);
+        keys.forEach(function(k){
+          var req=store.get(k);
+          req.onsuccess=function(){if(req.result)out[k]=req.result;if(--pending===0)resolve(out);};
+          req.onerror=function(){if(--pending===0)resolve(out);};
+        });
+      }catch(e){resolve(out);}
+    });
+  }).catch(function(){return{};});
 }
 // Persist the current capture's video blob so it is never lost, even offline.
 function persistCaptureVideo(){
@@ -1375,7 +1426,13 @@ function resultsFormatClock(dateInput){
 }
 function resultsOfflineLineState(info){
   info=info||{};
+  if(info.status==="loading")return "Loading saved copy…";
   if(info.status==="downloading")return "Downloading · "+(info.downloadedIndex||0)+" of "+(info.assetCount||0);
+  if(info.status==="failed"){
+    var what="Download failed"+(info.failedStages&&info.failedStages.length?" ("+resultsStageLabels(info.failedStages)+")":"");
+    if(info.downloadedAt&&info.assetCount)return what+" · showing saved copy from "+resultsFormatClock(info.downloadedAt)+" — Refresh with signal";
+    return what+" — Refresh with signal";
+  }
   if(info.status==="not_downloaded"||!info.downloadedAt)return "Not downloaded — open with signal before leaving";
   if(info.failedCount)return "Downloaded · "+info.failedCount+" asset"+(info.failedCount===1?"":"s")+" failed — Refresh with signal";
   var clock=resultsFormatClock(info.downloadedAt);
@@ -1428,35 +1485,141 @@ function resultsChunk(arr,size){
   for(var i=0;i<(arr||[]).length;i+=size)out.push(arr.slice(i,i+size));
   return out;
 }
-function resultsCacheKey(base,dealId){return dealId?base+"_"+dealId:base;}
-function resultsCacheRead(key){
-  try{var raw=localStorage.getItem(key);if(!raw)return null;return JSON.parse(raw);}catch(e){return null;}
+// ---- Results download cache: IndexedDB, slimmed to what the Results screens use ----
+// Keys inside the results_cache store. Never localStorage: that space belongs
+// to History, drafts and the deal cache (Local storage rules).
+function resultsCacheKey(base,dealId){return dealId?base+":"+dealId:base;}
+var RESULTS_DEAL_ROW_FIELDS=["id","Assets","Certificate","Report","LS_Drawdown_Result","Fullfillment_Details"];
+var RESULTS_EQUIP_FIELDS=["id","Name","CAC_Asset_ID","Serial_Number","Engineering_Units","Empty_Distance","Span_Distance","PV_Zero","PV_Span","Instrument_Resolution_Increment_Amount","Model_AI_Specs","Frequency"];
+var RESULTS_CERT_FIELDS=["id","Name","Certificate_Number","Date_Performed","Instrument_Type","Tolerance_Standard_Used","Standard_1","Standard_2","Standard_3","Frequency"];
+var RESULTS_CERT_INPUT_FIELDS=["Value","As_Found","As_Left","Accuracy1","Division","Input_Notes","Description"];
+var RESULTS_CERT_OUTPUT_FIELDS=["Applied","As_Found","As_Left","SCADA_Recorder","Output_Notes","Description"];
+var RESULTS_STANDARD_FIELDS=["id","Name","Internal_Asset_Name","Brand","Part_Number","Serial_Number","Description","Users","Use_Status","Calibration_Due_Date"];
+var RESULTS_PICKLIST_KEYS=["toleranceStandardUsed","instrumentType","fullfillmentDetails"];
+// A lookup keeps only its id and name; Zoho's owner, $-metadata and nested
+// records are dropped.
+function resultsSlimValue(v){
+  if(v==null)return v;
+  if(Array.isArray(v))return v.map(resultsSlimValue);
+  if(typeof v==="object"){
+    var o={};
+    if(v.id!=null)o.id=String(v.id);
+    var nm=v.name||v.Name||v.full_name||"";
+    if(nm)o.name=String(nm);
+    return o;
+  }
+  return v;
 }
-function resultsCacheWrite(key,data){
-  try{localStorage.setItem(key,JSON.stringify({downloadedAt:new Date().toISOString(),data:data}));return true;}
-  catch(e){showToast("Could not save Results download: "+e.message,5000);return false;}
+function resultsPick(rec,fields){
+  if(!rec||typeof rec!=="object")return null;
+  var o={};
+  fields.forEach(function(f){if(rec[f]!==undefined)o[f]=resultsSlimValue(rec[f]);});
+  return o;
+}
+function resultsPickRows(rows,fields){
+  return Array.isArray(rows)?rows.map(function(r){return resultsPick(r,fields);}).filter(Boolean):[];
+}
+function resultsSlimDealRows(rows){return resultsPickRows(rows,RESULTS_DEAL_ROW_FIELDS);}
+function resultsSlimEquipment(map){
+  var out={};
+  Object.keys(map||{}).forEach(function(id){var r=resultsPick(map[id],RESULTS_EQUIP_FIELDS);if(r)out[id]=r;});
+  return out;
+}
+function resultsSlimCertificate(c){
+  var o=resultsPick(c,RESULTS_CERT_FIELDS);
+  if(!o)return null;
+  o.Input=resultsPickRows(c.Input,RESULTS_CERT_INPUT_FIELDS);
+  o.Output=resultsPickRows(c.Output,RESULTS_CERT_OUTPUT_FIELDS);
+  return o;
+}
+function resultsSlimLastEntry(e){
+  if(!e||!e.ok)return null;
+  return{ok:true,module:e.module||null,id:e.id||null,date:e.date||null,certificate:e.certificate?resultsSlimCertificate(e.certificate):null};
+}
+function resultsSlimLastResults(map){
+  var out={};
+  Object.keys(map||{}).forEach(function(id){var e=resultsSlimLastEntry(map[id]);if(e)out[id]=e;});
+  return out;
+}
+function resultsSlimStandards(data){
+  data=data||{};
+  var counts={};
+  Object.keys(data.useCounts||{}).forEach(function(id){
+    var c=data.useCounts[id]||{},by={};
+    Object.keys(c.byTechnician||{}).forEach(function(t){by[t]=Number(c.byTechnician[t])||0;});
+    counts[id]={total:Number(c.total)||0,byTechnician:by};
+  });
+  return{standards:resultsPickRows(data.standards,RESULTS_STANDARD_FIELDS),useCounts:counts};
+}
+function resultsSlimPicklists(data){
+  data=data||{};
+  var out={};
+  RESULTS_PICKLIST_KEYS.forEach(function(k){out[k]=Array.isArray(data[k])?data[k].filter(function(v){return typeof v==="string"&&v;}):[];});
+  return out;
+}
+// The old localStorage copies are only a cache: remove them at boot so they
+// stop taking space. fp_results_draft* is reserved for result drafts (a tech's
+// readings, docs/RESULTS_TAB_DESIGN.md) and is never touched.
+function resultsPurgeLegacyLocalStorage(storage){
+  var removed=[];
+  try{
+    storage=storage||localStorage;
+    var keys=[];
+    for(var i=0;i<storage.length;i++){var k=storage.key(i);if(k)keys.push(k);}
+    keys.forEach(function(k){
+      if(k.indexOf("fp_results_")!==0||k.indexOf("fp_results_draft")===0)return;
+      try{storage.removeItem(k);removed.push(k);}catch(e){}
+    });
+  }catch(e){}
+  return removed;
+}
+var RESULTS_STAGE_LABELS={deal_assets:"deal asset list",assets:"asset records",last:"last results",standards:"standards",picklists:"picklists",save:"save on this phone"};
+function resultsStageLabels(stages){return (stages||[]).map(function(s){return RESULTS_STAGE_LABELS[s]||s;}).join(", ");}
+// The in-memory copy for one deal, as loaded from or written to IndexedDB.
+function resultsSnapshot(){
+  return{
+    dealAssets:A.resultsDealAssets,equipment:A.resultsEquipment,last:A.resultsLast,
+    standards:A.resultsStandards,picklists:A.resultsPicklists,
+    downloadedAt:(A.resultsDownload&&A.resultsDownload.downloadedAt)||null
+  };
+}
+function resultsApplySnapshot(s){
+  A.resultsDealAssets=s.dealAssets||[];
+  A.resultsEquipment=s.equipment||{};
+  A.resultsLast=s.last||{};
+  A.resultsStandards=s.standards||resultsSlimStandards(null);
+  A.resultsPicklists=s.picklists||resultsSlimPicklists(null);
+  A.resultsDownload.downloadedAt=s.downloadedAt||null;
+  A.resultsDownload.assetCount=resultsDealAssetIds(A.resultsDealAssets).length;
+}
+// Status after a download or a load: "failed" whenever any stage failed,
+// so the offline line never claims a deal is downloaded when it is not.
+function resultsStatusFor(hasCopy,failedStages){
+  if(failedStages&&failedStages.length)return "failed";
+  return hasCopy?"complete":"not_downloaded";
 }
 var RESULTS_STALE_MS=60*60*1000;
 function resultsDealCacheFresh(dealId){
-  var c=resultsCacheRead(resultsCacheKey("fp_results_deal_assets",dealId));
-  if(!c||!c.downloadedAt)return false;
-  return (Date.now()-new Date(c.downloadedAt).getTime())<RESULTS_STALE_MS;
+  var d=A.resultsDownload||{};
+  if(A.resultsDealIdLoaded!==dealId||d.status!=="complete"||!d.downloadedAt)return false;
+  if((d.failedStages||[]).length||Object.keys(d.failedIds||{}).length)return false;
+  return (Date.now()-new Date(d.downloadedAt).getTime())<RESULTS_STALE_MS;
 }
-function loadResultsFromCache(dealId){
-  var da=resultsCacheRead(resultsCacheKey("fp_results_deal_assets",dealId));
-  var as=resultsCacheRead(resultsCacheKey("fp_results_assets",dealId));
-  var lr=resultsCacheRead(resultsCacheKey("fp_results_last",dealId));
-  var st=resultsCacheRead("fp_results_standards");
-  var pk=resultsCacheRead("fp_results_picklists");
-  A.resultsDealAssets=(da&&da.data)||[];
-  A.resultsEquipment=(as&&as.data)||{};
-  A.resultsLast=(lr&&lr.data)||{};
-  A.resultsStandards=(st&&st.data)||[];
-  A.resultsPicklists=(pk&&pk.data)||{};
-  A.resultsDownload.downloadedAt=(da&&da.downloadedAt)||null;
-  A.resultsDownload.assetCount=A.resultsDealAssets.length;
-  A.resultsDownload.status=A.resultsDealAssets.length?"complete":"not_downloaded";
-  A.resultsDownload.failedIds={};
+async function loadResultsFromCache(dealId){
+  var kDeal=resultsCacheKey("deal_assets",dealId),kAs=resultsCacheKey("assets",dealId),kLast=resultsCacheKey("last",dealId);
+  var got=await fpIdbResultsGetMany([kDeal,kAs,kLast,"standards","picklists"]);
+  if(A.resultsDealIdLoaded!==dealId)return false;
+  var da=got[kDeal];
+  A.resultsDownload=A.resultsDownload||{};
+  resultsApplySnapshot({
+    dealAssets:da&&da.data,equipment:got[kAs]&&got[kAs].data,last:got[kLast]&&got[kLast].data,
+    standards:got.standards&&got.standards.data,picklists:got.picklists&&got.picklists.data,
+    downloadedAt:da&&da.downloadedAt
+  });
+  A.resultsDownload.failedIds=(da&&da.failedIds)||{};
+  A.resultsDownload.failedStages=(da&&da.failedStages)||[];
+  A.resultsDownload.status=resultsStatusFor(A.resultsDealAssets.length>0,A.resultsDownload.failedStages);
+  return true;
 }
 function startResultsDealPick(){
   A.dealPickerContext="results";
@@ -1509,6 +1672,7 @@ function renderResultsOfflineLine(){
     assetCount:st.assetCount||A.resultsDealAssets.length,
     downloadedAt:st.downloadedAt,
     failedCount:Object.keys(st.failedIds||{}).length,
+    failedStages:st.failedStages||[],
     hasServiceWorker:hasSW,
     downloadedIndex:st.downloadedIndex||0
   });
@@ -1563,51 +1727,63 @@ function scanResultsAsset(){
 }
 async function refreshResultsDealAssetsOnly(){
   if(!A.sel)return;
+  var dealId=A.sel.id;
   try{
     var tokOk=await refreshZohoToken();
     if(!tokOk)return;
-    var r=await zohoProxyFetch({action:"get_deal_assets",deal_id:A.sel.id},ZOHO_FETCH_MS);
+    var r=await zohoProxyFetch({action:"get_deal_assets",deal_id:dealId},ZOHO_FETCH_MS);
     if(!r.ok)return;
     var d=await r.json();
-    if(d&&d.ok&&Array.isArray(d.data)){
-      A.resultsDealAssets=d.data;
-      A.resultsDownload.assetCount=resultsDealAssetIds(d.data).length;
-      resultsCacheWrite(resultsCacheKey("fp_results_deal_assets",A.sel.id),d.data);
-      renderResultsLists();
-    }
+    if(!(d&&d.ok&&Array.isArray(d.data)))return;
+    var rows=resultsSlimDealRows(d.data);
+    var st=A.resultsDownload||{};
+    var saved=await fpIdbResultsPutMany([{key:resultsCacheKey("deal_assets",dealId),downloadedAt:st.downloadedAt||new Date().toISOString(),data:rows,failedIds:st.failedIds||{},failedStages:st.failedStages||[]}]);
+    if(!saved){showToast("Could not save Results download on this phone — kept the previous copy",5000);return;}
+    if(A.resultsDealIdLoaded!==dealId)return;
+    A.resultsDealAssets=rows;
+    A.resultsDownload.assetCount=resultsDealAssetIds(rows).length;
+    renderResultsLists();
   }catch(e){}
 }
+// Downloads every stage, then writes them in one IndexedDB transaction. A
+// stage that fails keeps its previous copy; the deal asset list failing, or
+// the save failing, keeps the whole previous copy. Any failed stage leaves the
+// status "failed", never "Deal downloaded".
 async function downloadResultsDeal(dealId){
   A.resultsDownload=A.resultsDownload||{};
+  var prev=resultsSnapshot();
+  var prevFailedIds=A.resultsDownload.failedIds||{};
+  var prevFailedStages=A.resultsDownload.failedStages||[];
   A.resultsDownload.status="downloading";
   A.resultsDownload.downloadedIndex=0;
-  A.resultsDownload.failedIds={};
-  renderResultsOfflineLine();
+  var failedIds={},failedStages=[];
+  var next={dealAssets:prev.dealAssets,equipment:prev.equipment,last:prev.last,standards:prev.standards,picklists:prev.picklists};
+  var okStages={};
+  var errMsg="";
+  var stillHere=function(){return A.resultsDealIdLoaded===dealId;};
+  if(stillHere())renderResultsOfflineLine();
   try{
     var tokOk=await refreshZohoToken();
     if(!tokOk)throw new Error(zohoRefreshFailMsg());
-    var dr=await zohoProxyFetch({action:"get_deal_assets",deal_id:dealId},ZOHO_FETCH_MS);
-    var drj=await dr.json();
-    var dealRows=(drj&&drj.ok&&Array.isArray(drj.data))?drj.data:resultsKeepCacheOnFailure(A.resultsDealAssets,{ok:false});
-    A.resultsDealAssets=dealRows;
-    resultsCacheWrite(resultsCacheKey("fp_results_deal_assets",dealId),dealRows);
-    var ids=resultsDealAssetIds(dealRows);
-    A.resultsDownload.assetCount=ids.length;
-    var equipMap=Object.assign({},A.resultsEquipment);
+    var drj=null;
+    try{var dr=await zohoProxyFetch({action:"get_deal_assets",deal_id:dealId},ZOHO_FETCH_MS);drj=await dr.json();}catch(de){drj=null;}
+    if(!(drj&&drj.ok&&Array.isArray(drj.data))){failedStages.push("deal_assets");throw new Error("could not download the deal asset list");}
+    next.dealAssets=resultsSlimDealRows(drj.data);okStages.deal_assets=true;
+    var ids=resultsDealAssetIds(next.dealAssets);
+    if(stillHere())A.resultsDownload.assetCount=ids.length;
+    var equipMap=Object.assign({},prev.equipment);
     var idBatches=resultsChunk(ids,100);
     for(var i=0;i<idBatches.length;i++){
       try{
         var er=await zohoProxyFetch({action:"get_equipment_batch",ids:idBatches[i]},ZOHO_FETCH_MS);
         var ej=await er.json();
-        if(ej&&ej.ok&&ej.data)Object.assign(equipMap,ej.data);
-        else idBatches[i].forEach(function(aid){A.resultsDownload.failedIds[aid]=true;});
-      }catch(ee){idBatches[i].forEach(function(aid){A.resultsDownload.failedIds[aid]=true;});}
-      A.resultsDownload.downloadedIndex=Math.min(ids.length,(i+1)*100);
-      renderResultsOfflineLine();
+        if(ej&&ej.ok&&ej.data)Object.assign(equipMap,resultsSlimEquipment(ej.data));
+        else idBatches[i].forEach(function(aid){failedIds[aid]=true;});
+      }catch(ee){idBatches[i].forEach(function(aid){failedIds[aid]=true;});}
+      if(stillHere()){A.resultsDownload.downloadedIndex=Math.min(ids.length,(i+1)*100);renderResultsOfflineLine();}
     }
-    A.resultsEquipment=equipMap;
-    resultsCacheWrite(resultsCacheKey("fp_results_assets",dealId),equipMap);
-    var lastMap=Object.assign({},A.resultsLast);
+    next.equipment=equipMap;okStages.assets=true;
+    var lastMap=Object.assign({},prev.last);
     var lastBatches=resultsChunk(ids,10);
     for(var j=0;j<lastBatches.length;j+=2){
       var pair=lastBatches.slice(j,j+2);
@@ -1617,49 +1793,73 @@ async function downloadResultsDeal(dealId){
       pairResults.forEach(function(rj,bi){
         var batch=pair[bi];
         if(rj&&rj.ok&&rj.data){
-          Object.keys(rj.data).forEach(function(aid){
-            var entry=rj.data[aid];
-            if(entry&&entry.ok)lastMap[aid]=entry;
-            else A.resultsDownload.failedIds[aid]=true;
+          batch.forEach(function(aid){
+            var entry=resultsSlimLastEntry(rj.data[aid]);
+            if(entry)lastMap[aid]=entry;
+            else failedIds[aid]=true;
           });
         }else{
-          (batch||[]).forEach(function(aid){A.resultsDownload.failedIds[aid]=true;});
+          (batch||[]).forEach(function(aid){failedIds[aid]=true;});
         }
       });
     }
-    A.resultsLast=lastMap;
-    resultsCacheWrite(resultsCacheKey("fp_results_last",dealId),lastMap);
+    next.last=lastMap;okStages.last=true;
     try{
       var sr=await zohoProxyFetch({action:"get_standards"},ZOHO_FETCH_MS);
       var sj=await sr.json();
-      if(sj&&sj.ok&&sj.data){A.resultsStandards=sj.data;resultsCacheWrite("fp_results_standards",sj.data);}
-    }catch(se){}
+      if(sj&&sj.ok&&sj.data){next.standards=resultsSlimStandards(sj.data);okStages.standards=true;}
+      else failedStages.push("standards");
+    }catch(se){failedStages.push("standards");}
     try{
       var pr=await zohoProxyFetch({action:"get_results_picklists"},ZOHO_FETCH_MS);
       var pj=await pr.json();
-      if(pj&&pj.ok&&pj.data){A.resultsPicklists=pj.data;resultsCacheWrite("fp_results_picklists",pj.data);}
-    }catch(pe){}
-    A.resultsDownload.status="complete";
-    A.resultsDownload.downloadedAt=new Date().toISOString();
+      if(pj&&pj.ok&&pj.data){next.picklists=resultsSlimPicklists(pj.data);okStages.picklists=true;}
+      else failedStages.push("picklists");
+    }catch(pe){failedStages.push("picklists");}
+    var now=new Date().toISOString();
+    var records=[{key:resultsCacheKey("deal_assets",dealId),downloadedAt:now,data:next.dealAssets,failedIds:failedIds,failedStages:failedStages.slice()},
+      {key:resultsCacheKey("assets",dealId),downloadedAt:now,data:next.equipment},
+      {key:resultsCacheKey("last",dealId),downloadedAt:now,data:next.last}];
+    if(okStages.standards)records.push({key:"standards",downloadedAt:now,data:next.standards});
+    if(okStages.picklists)records.push({key:"picklists",downloadedAt:now,data:next.picklists});
+    var saved=await fpIdbResultsPutMany(records);
+    if(!saved){failedStages.push("save");throw new Error("could not save on this phone");}
+    if(stillHere()){
+      next.downloadedAt=now;
+      resultsApplySnapshot(next);
+      A.resultsDownload.failedIds=failedIds;
+      A.resultsDownload.failedStages=failedStages;
+      A.resultsDownload.status=resultsStatusFor(true,failedStages);
+      if(failedStages.length)showToast("Results download incomplete ("+resultsStageLabels(failedStages)+") — kept the previous copy of that part",5000);
+    }
     if(typeof navigator!=="undefined"&&navigator.storage&&navigator.storage.persist){try{navigator.storage.persist();}catch(pe2){}}
   }catch(e){
-    A.resultsDownload.status=A.resultsDealAssets.length?"complete":"not_downloaded";
-    showToast("Results download failed: "+(e.message||e),5000);
+    errMsg=(e&&e.message)||String(e);
+    if(!failedStages.length)failedStages.push("deal_assets");
+    if(stillHere()){
+      // Keep the whole previous copy, in memory as well as in IndexedDB.
+      resultsApplySnapshot(prev);
+      A.resultsDownload.failedIds=prevFailedIds;
+      A.resultsDownload.failedStages=failedStages;
+      A.resultsDownload.status="failed";
+      showToast("Results download failed: "+errMsg+" — kept the previous copy",5000);
+    }
   }
-  renderResultsOfflineLine();
-  renderResultsLists();
+  if(stillHere()){renderResultsOfflineLine();renderResultsLists();}
+  return{ok:!failedStages.length,failedStages:failedStages,failedIds:failedIds,error:errMsg};
 }
 async function maybeDownloadResultsDeal(force){
   if(!A.sel)return;
+  if(A.resultsDownload&&A.resultsDownload.status==="loading")return;
   if(!force){
     if(A.resultsDownload&&A.resultsDownload.status==="downloading")return;
-    if(resultsDealCacheFresh(A.sel.id)&&Object.keys((A.resultsDownload&&A.resultsDownload.failedIds)||{}).length===0){
+    if(resultsDealCacheFresh(A.sel.id)){
       if(typeof navigator!=="undefined"&&navigator.onLine!==false)refreshResultsDealAssetsOnly();
       return;
     }
   }
   if(typeof navigator!=="undefined"&&navigator.onLine===false){
-    if(!A.resultsDealAssets.length){A.resultsDownload.status="not_downloaded";renderResultsOfflineLine();}
+    if(!A.resultsDealAssets.length&&A.resultsDownload.status!=="failed"){A.resultsDownload.status="not_downloaded";renderResultsOfflineLine();}
     return;
   }
   await downloadResultsDeal(A.sel.id);
@@ -1684,8 +1884,19 @@ function renderResultsTab(){
   var acct=el("results-db-acct");if(acct)acct.textContent=A.sel.Account_Name||"";
   var info=el("results-db-info");if(info)info.textContent=A.sel.Deal_Name||"";
   if(A.resultsDealIdLoaded!==A.sel.id){
-    A.resultsDealIdLoaded=A.sel.id;
-    loadResultsFromCache(A.sel.id);
+    var dealId=A.sel.id;
+    A.resultsDealIdLoaded=dealId;
+    A.resultsDownload={status:"loading",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]};
+    resultsApplySnapshot({});
+    renderResultsOfflineLine();
+    renderResultsLists();
+    loadResultsFromCache(dealId).then(function(loaded){
+      if(!loaded||!A.sel||A.sel.id!==dealId)return;
+      renderResultsOfflineLine();
+      renderResultsLists();
+      maybeDownloadResultsDeal();
+    });
+    return;
   }
   renderResultsOfflineLine();
   renderResultsLists();
@@ -2237,6 +2448,7 @@ function loadDealsFromCache(){
 function clearDealCache(){try{localStorage.removeItem("fp_deals");}catch(e){}A.deals=[];resetDealsUI();showToast("Deal cache cleared",2000);}
 function bootApp(){
   restoreZohoTokenCache();
+  try{resultsPurgeLegacyLocalStorage(localStorage);}catch(e){}
   try{
     var sm=el("sync-msg");if(sm){sm.textContent="Starting CapStone v"+FP_VERSION+"...";sm.style.color="var(--dim)";}
     A.technician=localStorage.getItem("fp_technician")||"";

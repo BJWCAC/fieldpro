@@ -357,7 +357,7 @@ The phone is the first copy. Zoho is the second. Nothing waits on the network.
 Storage:
 
 - Draft key **`fp_results_draft`**, keyed by deal id + asset id, several drafts at once. Add `buildResultsDraft`, `saveResultsDraftNow`, `scheduleResultsDraftSave`, `resultsDraftHasWork`; wire into `go()`, visibility, and pagehide. Document the key in the Tab draft persistence rules.
-- `fp_results_deal_assets` caches the deal asset list; `fp_results_assets` caches each asset's record; `fp_results_last` caches each asset's last result; `fp_results_standards` caches the reference standards; `fp_results_picklists` caches the picklist choices. Each holds the time it was downloaded.
+- The download is cached in **IndexedDB** (store `results_cache`, v412), never localStorage, which belongs to History and drafts: `deal_assets:<dealId>` the deal asset list; `assets:<dealId>` each asset's record; `last:<dealId>` each asset's last result; `standards` the reference standards; `picklists` the picklist choices. Each holds the time it was downloaded and only the fields these screens use. A failed stage or a failed save shows **Download failed** and keeps the previous copy.
 - Local storage rules apply: nothing is trimmed before a write actually fails, and reading values are the last thing given up.
 
 ## Many people, one deal

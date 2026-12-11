@@ -42,7 +42,7 @@ For the planned **Inbox** tab (Plaud Note Pro / unassigned voice), read `docs/PL
 
 For the **WO** (Work Order) tab, read `docs/WO_TAB_DESIGN.md`. The WO *is* the Zoho Meetings record (Host = technician, Meeting Status defaults to Active). A meeting Zoho sent no status for is read off its date — Active through the end of its own day, then Completed — and that derived status is displayed and filtered on only, never written back to Zoho. Any change to Host matching, status filtering, or start-of-day sort must run `node tests/wo-tab.js`.
 
-For the **Results** tab, read `docs/RESULTS_TAB_DESIGN.md`. The tab writes calibration results into the existing Zoho result modules (Certificates first; Result 1 and LS Drawdown are later slices) — it is not a new CRM module. Screen 1 (deal asset list) is read-only: no Zoho write of any kind belongs in that piece. Any change to done-count logic, last-result selection, search matching, or the offline line states must run `node tests/results-tab.js`.
+For the **Results** tab, read `docs/RESULTS_TAB_DESIGN.md`. The tab writes calibration results into the existing Zoho result modules (Certificates first; Result 1 and LS Drawdown are later slices) — it is not a new CRM module. Screen 1 (deal asset list) is read-only: no Zoho write of any kind belongs in that piece. Any change to done-count logic, last-result selection, search matching, or the offline line states must run `node tests/results-tab.js`; any change to where or how the Results download is stored must run `node tests/results-storage.js`.
 
 ## Consistency checklist for every PR
 
@@ -228,7 +228,7 @@ Every CapStone tab that collects user work must **autosave draft state** so swit
 - **On cold start** — offer restore via confirm dialog (`maybeRestoreCaptureDraft`, `maybeRestoreAssetDraft`).
 - **New tabs** — add `build*Draft`, `save*DraftNow`, `schedule*DraftSave`, `*DraftHasWork`, and wire into `go()` + visibility/pagehide. Document the storage key in this section.
 - **WO** — meeting field form drafts in `fp_wo_draft` (keyed by meeting id). Status chips persist in `fp_wo_status_filter`; the meeting list caches in `fp_work_orders`; live field metadata caches in `fp_wo_fields`.
-- **Results (screen 1)** — read-only, no form draft needed yet. The offline download caches in `fp_results_deal_assets_<dealId>`, `fp_results_assets_<dealId>`, and `fp_results_last_<dealId>` (keyed per deal), plus `fp_results_standards` and `fp_results_picklists` (not deal-specific). Each cache entry stores its own `downloadedAt`. A future screen that collects certificate entries must add its own `build*Draft` / `save*DraftNow` / `*DraftHasWork` and wire into `go()` the way Assets and Capture do.
+- **Results (screen 1)** — read-only, no form draft needed yet. As of v412 the offline download lives in **IndexedDB**, never localStorage: the `results_cache` store (added in `capstone_photos` v2; the upgrade never deletes or changes the `photos` store) holds `deal_assets:<dealId>`, `assets:<dealId>`, `last:<dealId>`, `standards`, and `picklists`, each slimmed to the fields the Results screens use (`resultsSlim*()`) and written in one transaction by `fpIdbResultsPutMany()`. The deal record also stores `downloadedAt`, `failedIds`, and `failedStages`. Any failed stage (download or save) leaves the offline line at **Download failed**, never "Deal downloaded", and keeps the previous copy. Boot removes every legacy `fp_results_*` localStorage key (`resultsPurgeLegacyLocalStorage()`), except `fp_results_draft*`, which is reserved for result drafts. A future screen that collects certificate entries must add its own `build*Draft` / `save*DraftNow` / `*DraftHasWork` and wire into `go()` the way Assets and Capture do.
 
 ## Field auto-advance rules (all tabs)
 
@@ -564,6 +564,7 @@ node tests/copy-capture-to-deals.js
 node tests/wo-tab.js
 node tests/asset-duplicate-serial.js
 node tests/results-tab.js
+node tests/results-storage.js
 node tests/proxy-key.js
 git diff --check
 ```
