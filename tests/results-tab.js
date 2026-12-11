@@ -80,6 +80,42 @@ check("the flag off keeps the meter button hidden",resultsMeterAvailable()===fal
 RESULTS_FLAGS.meterRead=true;
 check("the flag on with no navigator.bluetooth still keeps it hidden",resultsMeterAvailable()===false);
 
+// ---- Progress card counts the same built rows the To do / Done lists show (v413) ----
+// Bug: renderResultsLists() passed resultsBuildRows() output to
+// resultsDoneCounts(), which read raw deal fields the built rows lack, so the
+// card read "0 of 65 done" while the lists were right. Shape of deal 4928:
+// 65 assets, 49 linked results, 6 not-done reasons, 10 to do.
+eval(sliceFn("resultsBuildRow","resultsDealAssetIds"));
+var rawDeal=[],equipById={};
+for(var di=0;di<65;di++){
+  var aid="a"+di,row={id:"row"+di,Assets:{id:aid,name:"AMD"+(1600+di)}};
+  if(di<20)row.Certificate={id:"c"+di,name:"CERT"+di};
+  else if(di<35)row.Report={id:"r"+di,name:"REP"+di};
+  else if(di<49)row.LS_Drawdown_Result={id:"l"+di,name:"LS"+di};
+  else if(di<55)row.Fullfillment_Details="Access denied";
+  if(di===3)row.Fullfillment_Details="Also has a reason"; // a result and a reason counts once, as a result
+  rawDeal.push(row);
+  equipById[aid]={Name:"AMD"+(1600+di)+" Influent Flow",CAC_Asset_ID:"AMD"+(1600+di)};
+}
+var builtRows=resultsBuildRows(rawDeal,equipById,{},{});
+var cardCounts=resultsDoneCounts(builtRows);
+var listSplit=resultsSplitTodoDone(builtRows);
+check("card counts built rows: 55 of 65 done",cardCounts.done===55&&cardCounts.total===65,JSON.stringify(cardCounts));
+check("card counts built rows: 49 linked, 6 not done, 10 to go",cardCounts.linked===49&&cardCounts.reasonOnly===6&&cardCounts.togo===10,JSON.stringify(cardCounts));
+check("card done matches the Done list",cardCounts.done===listSplit.done.length,cardCounts.done+" vs "+listSplit.done.length);
+check("card to go matches the To do list",cardCounts.togo===listSplit.todo.length,cardCounts.togo+" vs "+listSplit.todo.length);
+check("built rows and raw rows count the same",JSON.stringify(resultsDoneCounts(rawDeal))===JSON.stringify(cardCounts));
+check("renderResultsLists counts the rows it lists",/var rows=resultsBuildRows\([^\n]*\n[\s\S]{0,400}?var counts=resultsDoneCounts\(rows\);/.test(src));
+
+// ---- Asset title does not repeat the AMD number (v413) ----
+check("name already starting with the AMD number is shown once",resultsAssetTitle("AMD1688","AMD1688 Influent Flow")==="AMD1688 Influent Flow");
+check("case differences still count as the same AMD number",resultsAssetTitle("AMD1688","amd1688 - Influent Flow")==="amd1688 - Influent Flow");
+check("name without the AMD number keeps both",resultsAssetTitle("AMD1688","Influent Flow")==="AMD1688 · Influent Flow");
+check("a longer number is not mistaken for the AMD number",resultsAssetTitle("AMD1688","AMD16880 Pump")==="AMD1688 · AMD16880 Pump");
+check("no name shows the AMD number",resultsAssetTitle("AMD1688","")==="AMD1688");
+check("no AMD number shows the name",resultsAssetTitle("","Influent Flow")==="Influent Flow");
+check("the row title uses the shared helper",src.indexOf("esc(r.amd||\"—\")+\" · \"+esc(r.name")<0&&src.indexOf("esc(r.amd||\"\")+\" · \"+esc(r.name")<0);
+
 if(failed){
   console.error(failed+" failed, "+passed+" passed");
   process.exit(1);

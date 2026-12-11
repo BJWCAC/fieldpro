@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="412";
+var FP_VERSION="413";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1376,16 +1376,36 @@ function resultsRowState(row){
   if(row&&row.Fullfillment_Details)return{done:true,kind:"reason",reason:row.Fullfillment_Details};
   return{done:false,kind:"todo"};
 }
+// Counts the rows the lists show. A built row (resultsBuildRows) carries its
+// own state, the same one resultsSplitTodoDone reads through r.done, so the
+// progress card and the To do / Done lists can never disagree. A raw deal
+// row has no state and is read with resultsRowState().
+function resultsRowStateOf(row){
+  if(row&&row.state&&typeof row.state.kind==="string")return row.state;
+  return resultsRowState(row);
+}
 function resultsDoneCounts(rows){
   rows=rows||[];
   var linked=0,reasonOnly=0;
   rows.forEach(function(row){
-    var st=resultsRowState(row);
+    var st=resultsRowStateOf(row);
     if(st.kind==="result")linked++;
     else if(st.kind==="reason")reasonOnly++;
   });
   var total=rows.length,done=linked+reasonOnly;
   return{total:total,done:done,linked:linked,reasonOnly:reasonOnly,togo:total-done};
+}
+// "AMD1688 · Influent Flow", but just the name when Zoho's Name already
+// starts with the AMD number ("AMD1688 Influent Flow").
+function resultsAssetTitle(amd,name){
+  amd=String(amd||"").trim();name=String(name||"").trim();
+  if(!amd)return name;
+  if(!name)return amd;
+  if(name.toLowerCase().indexOf(amd.toLowerCase())===0){
+    var next=name.charAt(amd.length);
+    if(!next||!/[A-Za-z0-9]/.test(next))return name;
+  }
+  return amd+" · "+name;
 }
 function resultsPickNewestLastResult(candidates){
   candidates=(candidates||[]).filter(function(c){return c&&c.module&&c.date;});
@@ -1641,12 +1661,12 @@ function resultsRowHtml(r,isDone){
   var onclick="openResultsPlaceholder('"+esc(r.assetId||"")+"')";
   if(!isDone){
     var sub=r.downloadFailed?"<div style='color:var(--amber);font-size:11px'>Not downloaded — Refresh with signal</div>":"<div style='font-size:11px;color:var(--dim)'>"+esc(resultsLastResultLineText(r.lastResult))+"</div>";
-    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='font-weight:700'>"+esc(r.amd||"—")+" · "+esc(r.name||"")+"</div>"+sub+"</div>";
+    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='font-weight:700'>"+esc(resultsAssetTitle(r.amd,r.name)||"—")+"</div>"+sub+"</div>";
   }
   if(r.state.kind==="result"){
-    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='color:var(--green);font-weight:700'>&#10003; "+esc(r.state.name||"")+" · "+esc(r.state.label||"")+"</div><div style='font-size:11px;color:var(--dim)'>"+esc(r.amd||"")+" · "+esc(r.name||"")+"</div></div>";
+    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='color:var(--green);font-weight:700'>&#10003; "+esc(r.state.name||"")+" · "+esc(r.state.label||"")+"</div><div style='font-size:11px;color:var(--dim)'>"+esc(resultsAssetTitle(r.amd,r.name))+"</div></div>";
   }
-  return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='color:var(--amber);font-weight:700'>Not done: "+esc(r.state.reason||"")+"</div><div style='font-size:11px;color:var(--dim)'>"+esc(r.amd||"")+" · "+esc(r.name||"")+"</div></div>";
+  return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='color:var(--amber);font-weight:700'>Not done: "+esc(r.state.reason||"")+"</div><div style='font-size:11px;color:var(--dim)'>"+esc(resultsAssetTitle(r.amd,r.name))+"</div></div>";
 }
 function renderResultsRowGroup(listId,titleId,moreId,rows,label,isDone){
   var t=el(titleId);if(t)t.textContent=label+" · "+rows.length;
@@ -1710,7 +1730,7 @@ function openResultsPlaceholder(assetId){
   var main=el("results-main"),ph=el("results-placeholder");
   if(main)main.style.display="none";
   if(ph)ph.style.display="";
-  var t=el("results-ph-title");if(t)t.textContent=row?(esc(row.amd)+" · "+esc(row.name)):"Asset";
+  var t=el("results-ph-title");if(t)t.textContent=row?(resultsAssetTitle(row.amd,row.name)||"Asset"):"Asset";
   var b=el("results-ph-body");
   if(b){
     if(row&&row.state.kind==="result")b.innerHTML="Linked result: "+esc(row.state.name||"")+" · "+esc(row.state.label||"");
