@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="413";
+var FP_VERSION="414";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -657,7 +657,11 @@ function fpIdbOpen(){
       req.onsuccess=function(){
         var db=req.result||null;
         // Another tab opening a newer version must not be blocked by this one.
-        if(db)db.onversionchange=function(){try{db.close();}catch(e){}_fpIdbPromise=null;};
+        if(db){
+          db.onversionchange=function(){try{db.close();}catch(e){}_fpIdbPromise=null;};
+          // The browser closed it (backgrounded phone, storage cleared): reopen next time.
+          db.onclose=function(){_fpIdbPromise=null;};
+        }
         resolve(db);
       };
       req.onerror=function(){resolve(null);};
@@ -700,6 +704,39 @@ function fpIdbGetPhotos(ids){
       }catch(e){resolve(out);}
     });
   }).catch(function(){return{};});
+}
+// Forget the cached connection so the next fpIdbOpen() really reopens it.
+// Phones close IndexedDB connections of backgrounded pages; a stale handle
+// then throws on every transaction until the page reloads.
+function fpIdbResetConnection(){_fpIdbPromise=null;}
+// One photo/PDF read that says WHY nothing came back: "found" (with data),
+// "missing" (the store answered and the key is not there), or "error" (the
+// read itself failed). On an error the connection is reopened and the read
+// tried once more. Only "missing" means the bytes are really gone.
+function fpIdbGetPhotoStrict(key){
+  function once(){
+    return fpIdbOpen().then(function(db){
+      if(!db)return{status:"error",error:"IndexedDB did not open"};
+      return new Promise(function(resolve){
+        try{
+          var tx=db.transaction(FP_IDB_STORE,"readonly"),store=tx.objectStore(FP_IDB_STORE),req=store.get(key);
+          req.onsuccess=function(){
+            var r=req.result;
+            if(r&&fpHasPhotoDisplay(r.display)){fpIdbMarkPersisted(key);resolve({status:"found",data:r.display});}
+            else resolve({status:"missing"});
+          };
+          req.onerror=function(){resolve({status:"error",error:(req.error&&req.error.name)||"read failed"});};
+          tx.onabort=function(){resolve({status:"error",error:"read aborted"});};
+        }catch(e){resolve({status:"error",error:(e&&e.name)||String(e)});}
+      });
+    }).catch(function(e){return{status:"error",error:String(e&&e.message||e)};});
+  }
+  if(!key)return Promise.resolve({status:"missing"});
+  return once().then(function(res){
+    if(res.status!=="error")return res;
+    fpIdbResetConnection();
+    return once();
+  });
 }
 // Read every key already in the photo store so fpIdbIsPersisted() is accurate
 // from the first render of a new session instead of only for photos this
@@ -8491,13 +8528,112 @@ function compactPendingUploads(){
   });
 }
 // Restore a pending item's binary from IndexedDB right before uploading it.
+// Returns {item, status}: "ok" (ready to upload, or carries no binary),
+// "missing" (IndexedDB answered and the bytes are not there), or "read_error"
+// (the read failed — keep the item and its bytes for the next retry).
 async function hydratePendingUploadBinary(item){
   var f=fpPendingBinaryField(item&&item.type);
-  if(!f||!item||fpHasPhotoDisplay(item[f]))return item;
+  if(!f||!item||fpHasPhotoDisplay(item[f]))return{item:item,status:"ok"};
   var key=item.binKey||fpPendingBinaryKey(item);
-  var m=await fpIdbGetPhotos([key]);
-  if(m[key]){var c=Object.assign({},item);c[f]=m[key];return c;}
-  return item;
+  var res=await fpIdbGetPhotoStrict(key);
+  if(res.status==="found"){var c=Object.assign({},item);c[f]=res.data;return{item:c,status:"ok"};}
+  if(res.status==="missing")return{item:item,status:"missing"};
+  return{item:item,status:"read_error",error:res.error||"read failed"};
+}
+// ---- Retry lock: one retry per queue at a time, across tabs and the Home
+// Screen app. Stored in localStorage with an expiry so a crashed tab cannot
+// hold it forever; the running retry renews it while it works.
+var FP_RETRY_LOCK_TTL_MS=3*60*1000;
+var FP_RETRY_LOCK_RENEW_MS=30*1000;
+var FP_TAB_ID="tab"+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+function fpRetryLockKey(name){return "fp_retry_lock_"+name;}
+function fpRetryLockRead(name,storage){
+  try{var v=JSON.parse((storage||localStorage).getItem(fpRetryLockKey(name))||"null");return v&&v.owner?v:null;}catch(e){return null;}
+}
+function fpRetryLockAcquire(name,opts){
+  opts=opts||{};
+  var storage=opts.storage||localStorage,now=opts.now||Date.now(),owner=opts.owner||FP_TAB_ID,ttl=opts.ttl||FP_RETRY_LOCK_TTL_MS;
+  var cur=fpRetryLockRead(name,storage);
+  if(cur&&cur.owner!==owner&&Number(cur.expires)>now)return false;
+  try{storage.setItem(fpRetryLockKey(name),JSON.stringify({owner:owner,expires:now+ttl}));}
+  // localStorage completely full: no live lock exists (checked above), and a
+  // sync is what frees space, so go ahead rather than never syncing again.
+  catch(e){return true;}
+  var chk=fpRetryLockRead(name,storage);
+  return !!(chk&&chk.owner===owner);
+}
+function fpRetryLockRenew(name,opts){
+  opts=opts||{};
+  var storage=opts.storage||localStorage,now=opts.now||Date.now(),owner=opts.owner||FP_TAB_ID,ttl=opts.ttl||FP_RETRY_LOCK_TTL_MS;
+  var cur=fpRetryLockRead(name,storage);
+  if(cur&&cur.owner!==owner&&Number(cur.expires)>now)return false;
+  try{storage.setItem(fpRetryLockKey(name),JSON.stringify({owner:owner,expires:now+ttl}));}catch(e){}
+  return true;
+}
+function fpRetryLockRelease(name,opts){
+  opts=opts||{};
+  var storage=opts.storage||localStorage,owner=opts.owner||FP_TAB_ID;
+  var cur=fpRetryLockRead(name,storage);
+  if(cur&&cur.owner===owner){try{storage.removeItem(fpRetryLockKey(name));}catch(e){}}
+}
+function fpRetryLockHeldElsewhere(name){
+  var cur=fpRetryLockRead(name);
+  return !!(cur&&cur.owner!==FP_TAB_ID&&Number(cur.expires)>Date.now());
+}
+// ---- Needs attention: pending items whose photo/file is really gone from
+// this phone. Never deleted automatically — a person reads and clears each.
+function getPendingAttention(){try{var v=JSON.parse(localStorage.getItem("fp_pending_attention")||"[]");return Array.isArray(v)?v:[];}catch(e){return[];}}
+function savePendingAttention(items){
+  localStorage.setItem("fp_pending_attention",JSON.stringify(items||[]));
+  renderPendingAttention();
+}
+function renderPendingAttention(){
+  var items=getPendingAttention();
+  updatePendingTabBadge();
+  var card=el("pending-attention-card"),box=el("pending-attention-list"),count=el("pending-attention-count");
+  if(card)card.style.display=items.length?"":"none";
+  if(count)count.textContent=items.length+" need"+(items.length===1?"s":"")+" attention";
+  if(box)box.innerHTML=items.map(function(item){
+    var when=item.attentionAt?new Date(item.attentionAt).toLocaleString():"";
+    return "<div style='font-size:12px;color:#92400e;margin-bottom:8px;border-top:1px solid #eef;padding-top:6px'>"+esc(pendingUploadLabel(item))
+      +"<br><span style='color:var(--dim)'>"+esc(item.attentionReason||"The file for this item is no longer on this phone.")+(when?" — "+esc(when):"")+"</span>"
+      +"<br><button type='button' class='bg bsm' onclick=\"clearPendingAttentionItem('"+esc(String(item.id||""))+"')\" style='margin-top:4px'>Clear</button></div>";
+  }).join("");
+}
+function clearPendingAttentionItem(id){
+  if(!confirm("Clear this item? Its photo/file is no longer on this phone, so it cannot be uploaded. Re-take or re-attach it if it is still needed."))return;
+  var items=getPendingAttention(),it=null;
+  for(var i=0;i<items.length;i++){if(items[i].id===id){it=items[i];break;}}
+  try{savePendingAttention(items.filter(function(x){return x.id!==id;}));}catch(e){showToast("Could not clear item: "+e.message,5000);return;}
+  if(it&&it.binKey)fpIdbDeletePhotos([it.binKey]);
+  showToast("Item cleared",2500);
+}
+// Same queued item, not a newer one that replaced it under the same id.
+function pendingSameVersion(a,b){return !!(a&&b&&a.id===b.id&&(a.created||"")===(b.created||""));}
+// Apply what one retry did to the queue AS IT IS NOW — re-read, never the copy
+// taken when the retry started — so anything queued meanwhile survives.
+// outcomes: id -> {state:"done"|"failed"|"attention", snapshot, error, configBlocked, reason}
+function applyPendingUploadOutcomes(outcomes){
+  var cur=getPendingUploads(),keep=[],moved=[],doneKeys=[],done=0,now=new Date().toISOString();
+  cur.forEach(function(it){
+    var o=it&&outcomes[it.id];
+    if(!o||!pendingSameVersion(it,o.snapshot)){keep.push(it);return;}
+    if(o.state==="done"){done++;if(it.binKey)doneKeys.push(it.binKey);return;}
+    if(o.state==="attention"){moved.push(Object.assign({},it,{attentionReason:o.reason||"",attentionAt:now}));return;}
+    var c=Object.assign({},it,{error:o.error||"",attempts:(it.attempts||0)+1,lastAttempt:now});
+    if(o.configBlocked)c.configBlocked=1;else delete c.configBlocked;
+    keep.push(c);
+  });
+  if(moved.length){
+    try{savePendingAttention(getPendingAttention().concat(moved));}
+    catch(e){
+      // Could not record them as needing attention: they stay in the queue.
+      moved.forEach(function(m){var c=Object.assign({},m);delete c.attentionAt;c.error=m.attentionReason;keep.push(c);});
+      moved=[];
+    }
+  }
+  savePendingUploads(keep);
+  return{remaining:keep.length,done:done,attention:moved.length,doneKeys:doneKeys};
 }
 function pendingUploadLabel(item){
   if(item.type==="capture_photo")return "Capture photo — "+(item.filename||"photo");
@@ -8547,40 +8683,63 @@ async function uploadPendingAssetPhoto(item){
 function isPendingConfigError(err){
   return /not configured|is not set|environment variable/i.test(String(err&&err.message||err||""));
 }
+async function uploadPendingItem(item){
+  if(item.type==="asset_photo")return uploadPendingAssetPhoto(item);
+  if(item.type==="capture_photo")return uploadPendingCapturePhoto(item);
+  if(item.type==="capture_video")return uploadPendingCaptureVideo(item);
+  if(item.type==="deal_pdf")return uploadPendingDealPdf(item);
+  if(item.type==="workdrive_pdf")return uploadPendingWorkDrivePdf(item);
+  if(item.type==="report_note")return uploadPendingReportNote(item);
+  if(item.type==="deal_asset_link")return uploadPendingDealAssetLink(item);
+  if(item.type==="equipment_note")return uploadPendingEquipmentNote(item);
+  if(item.type==="deal_asset_note")return uploadPendingDealAssetNote(item);
+  if(item.type==="picklist_request")return uploadPendingPicklistRequest(item);
+  if(item.type==="meeting_update")return uploadPendingMeetingUpdate(item);
+  throw new Error("Unknown pending upload type");
+}
 async function retryPendingUploads(opts){
   opts=opts||{};
-  if(A.pendingRetrying)return;
+  if(A.pendingRetrying)return{skipped:"running"};
   var items=getPendingUploads();
-  if(!items.length){if(!opts.auto)showToast("No pending sync items",2500);return;}
+  if(!items.length){if(!opts.auto)showToast("No pending sync items",2500);return{skipped:"empty"};}
+  if(!fpRetryLockAcquire("uploads")){
+    if(!opts.auto)showToast("Pending Sync is already running in another CapStone window",4000);
+    return{skipped:"locked"};
+  }
   A.pendingRetrying=true;
   if(!opts.auto)showToast("Retrying "+items.length+" pending sync item(s)...",3000);
-  var remaining=[],doneKeys=[],discarded=0;
-  for(var i=0;i<items.length;i++){
-    var orig=items[i];
-    // Paused on a server configuration error — auto-retry cannot succeed until an
-    // admin fixes the Netlify setup, so only a manual Retry Sync re-attempts it.
-    if(opts.auto&&orig.configBlocked){remaining.push(orig);continue;}
-    var item=await hydratePendingUploadBinary(orig);
-    // Unrecoverable: this item carries a photo/PDF that was offloaded to IndexedDB and is
-    // no longer retrievable (evicted / cleared), so it can NEVER upload. Drop it instead of
-    // retrying forever — this is the usual cause of pending items that "won't go away".
-    var binField=fpPendingBinaryField(orig.type);
-    if(binField&&!fpHasPhotoDisplay(item[binField])&&(orig.binIdb||A.idbAvailable)){
-      if(orig.binKey)doneKeys.push(orig.binKey);
-      discarded++;
-      continue;
+  var outcomes={},lostLock=false,summary=null;
+  var renew=setInterval(function(){if(!fpRetryLockRenew("uploads"))lostLock=true;},FP_RETRY_LOCK_RENEW_MS);
+  try{
+    for(var i=0;i<items.length;i++){
+      if(lostLock||!fpRetryLockRenew("uploads")){lostLock=true;break;}
+      var orig=items[i];
+      if(!orig||!orig.id)continue;
+      // Paused on a server configuration error — auto-retry cannot succeed until an
+      // admin fixes the Netlify setup, so only a manual Retry Sync re-attempts it.
+      if(opts.auto&&orig.configBlocked)continue;
+      var hy=await hydratePendingUploadBinary(orig);
+      if(hy.status==="missing"){
+        outcomes[orig.id]={state:"attention",snapshot:orig,reason:"The photo/file for this item is no longer on this phone, so it cannot be uploaded."};
+        continue;
+      }
+      if(hy.status==="read_error"){
+        outcomes[orig.id]={state:"failed",snapshot:orig,error:"Could not read the saved file on this phone ("+hy.error+") — kept for the next retry"};
+        continue;
+      }
+      try{await uploadPendingItem(hy.item);outcomes[orig.id]={state:"done",snapshot:orig};}
+      catch(e){outcomes[orig.id]={state:"failed",snapshot:orig,error:(e&&e.message)||String(e),configBlocked:isPendingConfigError(e)};}
     }
-    try{if(item.type==="asset_photo")await uploadPendingAssetPhoto(item);else if(item.type==="capture_photo")await uploadPendingCapturePhoto(item);else if(item.type==="capture_video")await uploadPendingCaptureVideo(item);else if(item.type==="deal_pdf")await uploadPendingDealPdf(item);else if(item.type==="workdrive_pdf")await uploadPendingWorkDrivePdf(item);else if(item.type==="report_note")await uploadPendingReportNote(item);else if(item.type==="deal_asset_link")await uploadPendingDealAssetLink(item);else if(item.type==="equipment_note")await uploadPendingEquipmentNote(item);else if(item.type==="deal_asset_note")await uploadPendingDealAssetNote(item);else if(item.type==="picklist_request")await uploadPendingPicklistRequest(item);else if(item.type==="meeting_update")await uploadPendingMeetingUpdate(item);else throw new Error("Unknown pending upload type");if(orig.binKey)doneKeys.push(orig.binKey);}
-    catch(e){orig.error=e.message;orig.attempts=(orig.attempts||0)+1;orig.lastAttempt=new Date().toISOString();if(isPendingConfigError(e))orig.configBlocked=1;else delete orig.configBlocked;remaining.push(orig);}
+  }finally{
+    clearInterval(renew);
+    try{summary=applyPendingUploadOutcomes(outcomes);}
+    finally{A.pendingRetrying=false;fpRetryLockRelease("uploads");}
   }
-  A.pendingRetrying=false;
-  savePendingUploads(remaining);
-  if(doneKeys.length)fpIdbDeletePhotos(doneKeys);
+  if(summary.doneKeys.length)fpIdbDeletePhotos(summary.doneKeys);
   if(typeof renderAssetPicklistRequestPanel==="function")renderAssetPicklistRequestPanel();
-  if(discarded)showToast("Discarded "+discarded+" sync item(s) whose photo/file is no longer on this device",6000);
-  if(!opts.auto||items.length!==remaining.length){
-    if(!discarded||remaining.length)showToast(remaining.length?remaining.length+" sync item(s) still pending":"All pending sync items complete",5000);
-  }
+  if(summary.attention)showToast(summary.attention+" sync item(s) need attention — their photo/file is no longer on this phone. See Settings → Pending Sync.",7000);
+  else if(!opts.auto||summary.done)showToast(summary.remaining?summary.remaining+" sync item(s) still pending":"All pending sync items complete",5000);
+  return summary;
 }
 function removePendingUploadById(id){
   var items=getPendingUploads();
@@ -8602,18 +8761,21 @@ function schedulePendingUploadRetry(reason,delayMs){
 function autoRetryPendingUploads(reason){
   var now=Date.now();
   if(A.pendingRetrying||!getPendingUploads().length)return;
+  if(fpRetryLockHeldElsewhere("uploads")){schedulePendingUploadRetry(reason,60000);return;}
   if(now-A.lastPendingAutoRetry<30000){schedulePendingUploadRetry(reason,30000);return;}
   A.lastPendingAutoRetry=now;
   retryPendingUploads({auto:true,reason:reason});
 }
 function setupPendingUploadAutoRetry(){
+  // Show the Pending badge at startup, Needs attention included.
+  try{updatePendingTabBadge();}catch(e){}
   schedulePendingUploadRetry("startup",12000);
   try{window.addEventListener("online",function(){schedulePendingUploadRetry("online",2000);});}catch(e){}
   try{document.addEventListener("visibilitychange",function(){if(!document.hidden)schedulePendingUploadRetry("visible",3000);});}catch(e){}
   try{setInterval(function(){schedulePendingUploadRetry("interval",0);},120000);}catch(e){}
 }
 function updatePendingTabBadge(){
-  var total=getPendingUploads().length+getPendingAi().length;
+  var total=getPendingUploads().length+getPendingAi().length+getPendingAttention().length;
   var tab=el("pending-sync-tab"),cnt=el("pending-sync-count");
   if(cnt)cnt.textContent=total;
   if(tab)tab.style.display=total?"block":"none";
@@ -8622,6 +8784,7 @@ function renderPendingBadge(items){
   updatePendingTabBadge();
 }
 function renderPendingUploads(){
+  renderPendingAttention();
   var box=el("pending-uploads-list"),count=el("pending-uploads-count");if(!box&&!count)return;
   var items=getPendingUploads();
   renderPendingBadge(items);
@@ -8878,31 +9041,69 @@ async function processPendingAiItem(item){
   if(item.type==="asset_specs"){await runAssetSpecsJob(item);return;}
   throw new Error("Unknown pending AI type");
 }
+// Same rule as Pending Sync: re-read the queue at the end and change only the
+// items this retry finished or failed, by id and version.
+function applyPendingAiOutcomes(outcomes,startedAt){
+  var cur=getPendingAi(),keep=[],seen={},done=0,now=new Date().toISOString();
+  cur.forEach(function(it){
+    var o=it&&outcomes[it.id];
+    if(it&&it.id)seen[it.id]=true;
+    if(!o||!pendingSameVersion(it,o.snapshot)){keep.push(it);return;}
+    if(o.state==="done"){done++;return;}
+    keep.push(Object.assign({},it,{error:o.error||"",attempts:(it.attempts||0)+1,lastAttempt:now}));
+  });
+  // A job that removed its own queue entry and then failed must still be
+  // retried — unless a person cleared Pending AI meanwhile, or a newer request
+  // for the same field is already queued.
+  var cleared=(A.pendingAiClearedAt||0)>=startedAt;
+  Object.keys(outcomes).forEach(function(id){
+    var o=outcomes[id];
+    if(o.state!=="failed"||seen[id]||cleared)return;
+    var s=o.snapshot;
+    if(keep.some(function(k){return k.type===s.type&&k.target===s.target;}))return;
+    keep.push(Object.assign({},s,{error:o.error||"",attempts:(s.attempts||0)+1,lastAttempt:now}));
+  });
+  savePendingAi(keep);
+  return{remaining:keep.length,done:done};
+}
 async function retryPendingAi(opts){
   opts=opts||{};
-  if(A.pendingAiRetrying)return;
+  if(A.pendingAiRetrying)return{skipped:"running"};
   var items=getPendingAi();
-  if(!items.length){if(!opts.auto)showToast("No pending AI items",2500);return;}
-  if(!API_KEY&&!GEMINI_API_KEY){if(!opts.auto)showToast("Add an API key before retrying AI",4000);return;}
-  A.pendingAiRetrying=true;
-  if(!opts.auto)showToast("Retrying "+items.length+" pending AI item(s)...",3000);
-  var remaining=[];
-  for(var i=0;i<items.length;i++){
-    var item=items[i];
-    try{
-      if(item.type==="field_polish")setFieldAiUi(item.target,"processing");
-      await processPendingAiItem(item);
-    }catch(e){
-      item.error=e.message||String(e);
-      item.attempts=(item.attempts||0)+1;
-      item.lastAttempt=new Date().toISOString();
-      remaining.push(item);
-      if(item.type==="field_polish"&&item.target)setFieldAiUi(item.target,"queued",item.error);
-    }
+  if(!items.length){if(!opts.auto)showToast("No pending AI items",2500);return{skipped:"empty"};}
+  if(!API_KEY&&!GEMINI_API_KEY){if(!opts.auto)showToast("Add an API key before retrying AI",4000);return{skipped:"no_key"};}
+  if(!fpRetryLockAcquire("ai")){
+    if(!opts.auto)showToast("Pending AI is already running in another CapStone window",4000);
+    return{skipped:"locked"};
   }
-  A.pendingAiRetrying=false;
-  savePendingAi(remaining);
-  if(!opts.auto||items.length!==remaining.length)showToast(remaining.length?remaining.length+" AI item(s) still pending":"All pending AI items complete",5000);
+  A.pendingAiRetrying=true;
+  var startedAt=Date.now();
+  if(!opts.auto)showToast("Retrying "+items.length+" pending AI item(s)...",3000);
+  var outcomes={},lostLock=false,summary=null;
+  var renew=setInterval(function(){if(!fpRetryLockRenew("ai"))lostLock=true;},FP_RETRY_LOCK_RENEW_MS);
+  try{
+    for(var i=0;i<items.length;i++){
+      if(lostLock||!fpRetryLockRenew("ai")){lostLock=true;break;}
+      var snap=items[i];
+      if(!snap||!snap.id)continue;
+      var item=Object.assign({},snap);
+      try{
+        if(item.type==="field_polish")setFieldAiUi(item.target,"processing");
+        await processPendingAiItem(item);
+        outcomes[snap.id]={state:"done",snapshot:snap};
+      }catch(e){
+        var msg=(e&&e.message)||String(e);
+        outcomes[snap.id]={state:"failed",snapshot:snap,error:msg};
+        if(item.type==="field_polish"&&item.target)setFieldAiUi(item.target,"queued",msg);
+      }
+    }
+  }finally{
+    clearInterval(renew);
+    try{summary=applyPendingAiOutcomes(outcomes,startedAt);}
+    finally{A.pendingAiRetrying=false;fpRetryLockRelease("ai");}
+  }
+  if(!opts.auto||summary.done)showToast(summary.remaining?summary.remaining+" AI item(s) still pending":"All pending AI items complete",5000);
+  return summary;
 }
 function schedulePendingAiRetry(reason,delayMs){
   if(!getPendingAi().length||A.pendingAiRetrying)return;
@@ -8912,6 +9113,7 @@ function schedulePendingAiRetry(reason,delayMs){
 function autoRetryPendingAi(reason){
   var now=Date.now();
   if(A.pendingAiRetrying||!getPendingAi().length||(!API_KEY&&!GEMINI_API_KEY))return;
+  if(fpRetryLockHeldElsewhere("ai")){schedulePendingAiRetry(reason,60000);return;}
   if(now-A.lastPendingAiAutoRetry<30000){schedulePendingAiRetry(reason,30000);return;}
   A.lastPendingAiAutoRetry=now;
   retryPendingAi({auto:true,reason:reason});
@@ -8929,7 +9131,7 @@ function renderPendingAi(){
   if(count)count.textContent=items.length+" pending";
   if(box)box.innerHTML=items.length?items.map(function(item){return"<div style='font-size:12px;color:#2d6b60;margin-bottom:5px'>"+esc(pendingAiLabel(item))+"<br><span style='color:var(--dim)'>Attempts: "+(item.attempts||0)+(item.error?" — "+esc(item.error):"")+"</span></div>";}).join(""):"<div style='font-size:12px;color:var(--dim)'>No pending AI items.</div>";
 }
-function clearPendingAi(){if(!requireCap("destructive"))return;if(!confirm("Clear all pending AI items?"))return;savePendingAi([]);SEC_IDS.forEach(function(id){setFieldAiUi(id,"idle");});setFieldAiUi("voice","idle");showToast("Pending AI cleared",2500);}
+function clearPendingAi(){if(!requireCap("destructive"))return;if(!confirm("Clear all pending AI items?"))return;A.pendingAiClearedAt=Date.now();savePendingAi([]);SEC_IDS.forEach(function(id){setFieldAiUi(id,"idle");});setFieldAiUi("voice","idle");showToast("Pending AI cleared",2500);}
 function setupAssetFieldAiButtons(){
   ASSET_AI_FIELD_IDS.forEach(function(id){
     var input=el(id);if(!input||input.getAttribute("data-ai-ready"))return;

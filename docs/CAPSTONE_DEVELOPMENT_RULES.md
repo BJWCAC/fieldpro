@@ -349,6 +349,12 @@ Pending Sync items should:
 - show attempts/errors
 - be removable/clearable when needed
 
+Retry safety (v414, `node tests/pending-sync.js`):
+
+- **Never write back a copy of the queue taken when a retry started.** A retry can run for minutes; at the end it re-reads the queue and changes only the items it finished or failed, matched by id and `created` (`applyPendingUploadOutcomes()` / `applyPendingAiOutcomes()`), so anything queued meanwhile survives and a newer request under the same id is never removed.
+- **Never delete a pending item automatically.** An IndexedDB read that fails is not a missing file: `hydratePendingUploadBinary()` uses `fpIdbGetPhotoStrict()`, which answers found / missing / error and reopens the connection on an error (phones close it in the background). A failed read keeps the item and its bytes for the next retry. Only a truly missing file moves the item to **Needs attention** (`fp_pending_attention`, Settings → Pending Sync), which only a person clears.
+- **One retry per queue at a time**, across tabs and the Home Screen app: `fpRetryLockAcquire()` holds `fp_retry_lock_uploads` / `fp_retry_lock_ai` in localStorage with a 3-minute expiry, renewed while the retry works; a retry that loses its lock stops before the next item.
+
 ## Draft/recovery rules
 
 If a workflow has meaningful user-entered data, evaluate draft autosave.
@@ -565,6 +571,7 @@ node tests/wo-tab.js
 node tests/asset-duplicate-serial.js
 node tests/results-tab.js
 node tests/results-storage.js
+node tests/pending-sync.js
 node tests/proxy-key.js
 git diff --check
 ```

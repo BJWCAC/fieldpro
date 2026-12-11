@@ -39,6 +39,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 - `node tests/wo-tab.js` (plain Node script; required for any change to WO Host matching, Meeting Status filtering, start-of-day sort, or the meeting field form / Zoho update payload)
 - `node tests/asset-duplicate-serial.js` (plain Node script; required for any change to how an asset save decides between creating and updating a Zoho record)
 - `node tests/results-tab.js` (plain Node script; required for any change to Results tab done counts, last-result selection, search, or offline line states)
+- `node tests/pending-sync.js` (plain Node script; required for any change to Pending Sync / Pending AI retry, the IndexedDB read a retry depends on, Needs attention, or the retry lock)
 - `node tests/results-storage.js` (plain Node script; required for any change to where or how the Results download is stored — IndexedDB `results_cache`, field slimming, failed-stage handling, boot cleanup of `fp_results_*`)
 - `git diff --check`
 
@@ -46,7 +47,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 Script/style URLs are cache-busted with `?v=NNN` query strings in `FieldPro.html` (e.g. `src/app.js?v=307`). When editing app behavior, bump `FP_VERSION` and the matching cache-bust query strings (see the Version and cache rules in `docs/CAPSTONE_DEVELOPMENT_RULES.md`).
 
 ### Testing `localStorage`/storage-driven UI
-State that drives the UI (History, cached deals, drafts, sync queues) lives in `localStorage` under `fp_*` keys, with photo/PDF bytes offloaded to IndexedDB. To test storage-dependent behavior (e.g. the Capture "Storage getting full" banner) without the backend, seed `localStorage` from the DevTools Console and reload. Key names include `fp_history`, `fp_deals`, `fp_pending_uploads`, `fp_pending_ai`, `fp_inbox`, `fp_capture_draft`, `fp_asset_draft`, `fp_wo_draft`, `fp_work_orders`, `fp_wo_fields`. Example to reproduce a full-storage warning driven by cached deals rather than History:
+State that drives the UI (History, cached deals, drafts, sync queues) lives in `localStorage` under `fp_*` keys, with photo/PDF bytes offloaded to IndexedDB. To test storage-dependent behavior (e.g. the Capture "Storage getting full" banner) without the backend, seed `localStorage` from the DevTools Console and reload. Key names include `fp_history`, `fp_deals`, `fp_pending_uploads`, `fp_pending_ai`, `fp_pending_attention`, `fp_inbox`, `fp_capture_draft`, `fp_asset_draft`, `fp_wo_draft`, `fp_work_orders`, `fp_wo_fields`. Example to reproduce a full-storage warning driven by cached deals rather than History:
 
 ```js
 localStorage.removeItem('fp_history');

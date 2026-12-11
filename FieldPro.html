@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=413"/>
+<link rel="stylesheet" href="src/styles.css?v=414"/>
 
 </head>
 <body autocomplete="off">
@@ -952,6 +952,12 @@
       <button class="bg bfull" data-cap="destructive" onclick="clearPendingUploads()">Clear Sync</button>
     </div>
   </div>
+  <div class="card" id="pending-attention-card" style="display:none">
+    <div class="stitle">Needs attention</div>
+    <div style="font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:8px">These sync items lost their photo or file on this phone, so they can never upload. CapStone never deletes them on its own. Re-take or re-attach anything still needed, then tap Clear on each one.</div>
+    <div id="pending-attention-count" style="font-size:12px;color:#92400e;margin-bottom:8px">0 need attention</div>
+    <div id="pending-attention-list" style="margin-bottom:4px"></div>
+  </div>
   <div class="card">
     <div class="stitle">Pending AI</div>
     <div style="font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:8px">Field → AI polish, report generation, and asset extraction queue here when signal is weak. Retries automatically when CapStone comes online — same pattern as Pending Sync.</div>
@@ -1240,8 +1246,8 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=413"></script>
-<script src="src/app.js?v=413"></script>
+<script src="src/accounts-map.js?v=414"></script>
+<script src="src/app.js?v=414"></script>
 
 </body>
 </html>
