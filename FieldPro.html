@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=409"/>
+<link rel="stylesheet" href="src/styles.css?v=410"/>
 
 </head>
 <body autocomplete="off">
@@ -38,6 +38,7 @@
   <div class="tab" id="t-map" onclick="go('map')">Map</div>
   <div class="tab" id="t-capture" onclick="go('capture')">Capture <span class="tbadge" id="tb-photos" style="display:none"></span></div>
   <div class="tab" id="t-assets" onclick="go('assets')">Assets</div>
+  <div class="tab" id="t-results" onclick="go('results')">Results</div>
   <div class="tab" id="t-ia" onclick="go('ia')">IA</div>
   <div class="tab" id="t-inbox" onclick="go('inbox')">Inbox <span class="tbadge" id="tb-inbox" style="display:none"></span></div>
   <div class="tab" id="t-report" onclick="go('report')">Report</div>
@@ -558,6 +559,68 @@
     <div id="asset-status" class="err-box" style="display:none;margin-top:10px"></div>
     <button class="bd-lg" id="asset-delete-btn" onclick="deleteLoadedAsset()" style="display:none;margin-top:10px">Delete Asset from Zoho</button>
     <div id="asset-saved-list" style="display:none;margin-top:12px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- RESULTS -->
+<div class="pane" id="p-results">
+  <details class="help-box" data-help-id="results-tab">
+    <summary>Help: Results</summary>
+    <div class="help-box-body">
+      <p>The Results tab is where a technician enters calibration results at the instrument and CapStone writes them to the existing Zoho result modules. This first slice is read-only: it shows the active deal's assets, what is done, and what is left. Full spec: docs/RESULTS_TAB_DESIGN.md.</p>
+      <ul>
+        <li>Confirm or change the active deal, then let the deal download — or tap <strong>Refresh from Zoho</strong>.</li>
+        <li>Scan a label, search, or tap a <strong>To do</strong> row to start that asset. Result entry comes in a later update.</li>
+        <li>A <strong>Done</strong> row shows the linked result, or the reason it wasn't done.</li>
+        <li>Once the deal is downloaded, the list, counts, and search all work with no signal.</li>
+      </ul>
+    </div>
+  </details>
+  <div class="workflow-card">
+    <div class="stitle">Results Workflow</div>
+    <ol>
+      <li>Confirm or change the active deal.</li>
+      <li>Let the deal download automatically, or tap Refresh from Zoho.</li>
+      <li>Scan a label, search, or tap a To do row to start that asset.</li>
+      <li>Done rows show the linked result or the reason it wasn't done.</li>
+    </ol>
+  </div>
+  <div id="results-deal-bar" class="card" style="background:#fff;border:1px solid #b2ddd6;display:none;margin-bottom:10px;color:#0f2420">
+    <div class="stitle" style="color:var(--green);margin-bottom:2px">Active Deal</div>
+    <div id="results-db-acct" style="font-family:Barlow Condensed,sans-serif;font-size:17px;font-weight:800;color:#0f2420"></div>
+    <div id="results-db-info" style="font-size:12px;color:#2d6b60"></div>
+    <div style="margin-top:8px"><button type="button" class="bw bsm" onclick="startResultsDealPick()">Change deal</button></div>
+  </div>
+  <div id="results-no-deal-bar" class="no-deal-bar" style="display:none"><span>Select a deal to see its assets</span><button type="button" class="bg bsm" onclick="startResultsDealPick()">PICK DEAL</button></div>
+  <div id="results-offline-line" style="font-size:11px;color:var(--dim);margin-bottom:8px"></div>
+  <button type="button" class="bg bfull" style="margin-bottom:10px" onclick="refreshResultsFromZoho()">Refresh from Zoho</button>
+  <div id="results-main">
+    <div class="card" style="margin-bottom:10px">
+      <div class="stitle">Assets on this deal</div>
+      <div id="results-progress-count" style="font-size:13px;font-weight:700;margin-bottom:4px"></div>
+      <div style="background:#e3ece9;border-radius:6px;height:8px;overflow:hidden;margin-bottom:6px"><div id="results-progress-fill" style="background:var(--green);height:100%;width:0%"></div></div>
+      <div id="results-progress-detail" style="font-size:11px;color:var(--dim)"></div>
+    </div>
+    <button type="button" class="bb-lg bfull" style="margin-bottom:10px" onclick="scanResultsAsset()">Scan label or nameplate</button>
+    <input id="results-search" type="text" placeholder="Search AMD number, name, or serial" oninput="renderResultsLists()" data-no-auto-advance style="margin-bottom:10px;width:100%;box-sizing:border-box"/>
+    <div class="card" style="margin-bottom:10px">
+      <div class="stitle" id="results-todo-title">To do</div>
+      <div id="results-todo-list"></div>
+      <button type="button" class="bg bsm" id="results-todo-more" style="display:none;margin-top:6px" onclick="showAllResultsTodo()"></button>
+    </div>
+    <div class="card">
+      <div class="stitle" id="results-done-title">Done</div>
+      <div id="results-done-list"></div>
+      <button type="button" class="bg bsm" id="results-done-more" style="display:none;margin-top:6px" onclick="showAllResultsDone()"></button>
+    </div>
+  </div>
+  <div id="results-placeholder" style="display:none">
+    <div class="card">
+      <div class="stitle" id="results-ph-title"></div>
+      <div id="results-ph-body" style="font-size:12px;color:var(--dim);line-height:1.6;margin:8px 0"></div>
+      <div style="font-size:12px;color:var(--amber);margin-bottom:10px">Result entry comes in the next update.</div>
+      <button type="button" class="bg bsm" onclick="closeResultsPlaceholder()">Back</button>
     </div>
   </div>
 </div>
@@ -1168,8 +1231,8 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=409"></script>
-<script src="src/app.js?v=409"></script>
+<script src="src/accounts-map.js?v=410"></script>
+<script src="src/app.js?v=410"></script>
 
 </body>
 </html>

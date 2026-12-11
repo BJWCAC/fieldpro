@@ -373,8 +373,8 @@ var REPORT_COPY_CUSTOM_KEY="custom";
 var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
-var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null};
-var FP_VERSION="409";
+var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:[],resultsPicklists:{},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{}},_resultsShowAll:{todo:false,done:false}};
+var FP_VERSION="410";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1097,8 +1097,8 @@ function el(id){return document.getElementById(id);}
 // admin sees everything; user sees only allowed tabs + settings groups. This hides UI to
 // prevent mistakes/clutter; it is not a hard security boundary (a determined user can bypass
 // via devtools). The Settings tab and Access card always stay reachable to avoid lockout.
-var RBAC_TAB_TOGGLES=[["deals","Deals"],["wo","WO"],["map","Map"],["capture","Capture"],["assets","Assets"],["ia","IA"],["inbox","Inbox"],["report","Report"],["history","History"]];
-var RBAC_ALL_TABS=["deals","wo","map","capture","assets","ia","inbox","report","history","settings"];
+var RBAC_TAB_TOGGLES=[["deals","Deals"],["wo","WO"],["map","Map"],["capture","Capture"],["assets","Assets"],["results","Results"],["ia","IA"],["inbox","Inbox"],["report","Report"],["history","History"]];
+var RBAC_ALL_TABS=["deals","wo","map","capture","assets","results","ia","inbox","report","history","settings"];
 var RBAC_SETTINGS_GROUPS=[["technician","User / Technician"],["pending","Sync / Pending"],["zoho","Zoho + Save Behavior"],["help","Workflow Help"],["storage","Storage / History"],["troubleshooting","Troubleshooting"],["appearance","Appearance"],["plaud","Plaud / Inbox"],["keysync","Key Sync (Cloud)"],["apikeys","API Keys"],["appinfo","App Info"]];
 var RBAC_DEFAULT_USER_TABS={deals:1,wo:1,map:1,capture:1,assets:1,ia:1,inbox:1,report:1,history:1};
 var RBAC_DEFAULT_USER_SETTINGS={technician:1,pending:1,help:1,appearance:1,appinfo:1};
@@ -1246,7 +1246,7 @@ function go(n){
   if(typeof saveWoDraftNow==="function"&&typeof woFormHasWork==="function"&&woFormHasWork())saveWoDraftNow();
   if(n==="ia")A.assetModule="internal";
   else if(n==="assets")A.assetModule="equipments";
-  ["deals","wo","capture","assets","ia","inbox","report","history","map","settings"].forEach(function(x){
+  ["deals","wo","capture","assets","ia","results","inbox","report","history","map","settings"].forEach(function(x){
     var paneId=x==="ia"?"p-assets":"p-"+x;
     var p=el(paneId),t=el("t-"+x);
     var on=(x==="assets"||x==="ia")?(n==="assets"||n==="ia"):(x===n);
@@ -1260,11 +1260,398 @@ function go(n){
     renderWorkOrders();
     if((!A.workOrders||!A.workOrders.length)&&!A.woLoading&&typeof loadWorkOrders==="function")loadWorkOrders();
   }
+  if(n==="results"&&typeof renderResultsTab==="function")renderResultsTab();
   if(n==="inbox"&&typeof renderInbox==="function"){renderInbox();startInboxPollIfNeeded();startPlaudAutoPullIfNeeded();}
   if(n==="history"&&typeof renderHistory==="function")renderHistory();
   if(n==="map"&&typeof initAccountsMapTab==="function")initAccountsMapTab();
   if(n==="settings"){if(typeof updateStorageInfo==="function")updateStorageInfo();if(typeof renderCorrections==="function")renderCorrections();if(typeof setTechnicianUI==="function")setTechnicianUI();if(typeof renderPendingUploads==="function")renderPendingUploads();if(typeof renderPendingAi==="function")renderPendingAi();if(typeof renderPlaudSettingsUI==="function")renderPlaudSettingsUI();if(typeof checkZohoProxyDeploy==="function")checkZohoProxyDeploy(true);}
   if(typeof installAutoAdvanceAll==="function")installAutoAdvanceAll();
+}
+// ---- Results tab (screen 1): deal asset list, read-only. docs/RESULTS_TAB_DESIGN.md ----
+var RESULTS_FLAGS={meterRead:false};
+function resultsMeterAvailable(){return !!(RESULTS_FLAGS.meterRead&&typeof navigator!=="undefined"&&"bluetooth" in navigator);}
+var RESULTS_MODULE_LABELS={Certificates:"Certificate",Results1:"Result 1",LS_Drawdown:"LS Drawdown",CustomModule6:"Results 2"};
+function resultsModuleLabel(mod){return RESULTS_MODULE_LABELS[mod]||mod||"";}
+function resultsLookupId(v){if(!v)return null;if(typeof v==="object")return v.id||null;return String(v);}
+function resultsLookupName(v){if(!v)return "";if(typeof v==="object")return v.name||v.Name||"";return String(v);}
+function resultsRowResult(row){
+  if(!row)return null;
+  if(row.Certificate)return{module:"Certificates",id:resultsLookupId(row.Certificate),name:resultsLookupName(row.Certificate)};
+  if(row.Report)return{module:"Results1",id:resultsLookupId(row.Report),name:resultsLookupName(row.Report)};
+  if(row.LS_Drawdown_Result)return{module:"LS_Drawdown",id:resultsLookupId(row.LS_Drawdown_Result),name:resultsLookupName(row.LS_Drawdown_Result)};
+  return null;
+}
+function resultsRowState(row){
+  var result=resultsRowResult(row);
+  if(result)return{done:true,kind:"result",module:result.module,label:resultsModuleLabel(result.module),name:result.name};
+  if(row&&row.Fullfillment_Details)return{done:true,kind:"reason",reason:row.Fullfillment_Details};
+  return{done:false,kind:"todo"};
+}
+function resultsDoneCounts(rows){
+  rows=rows||[];
+  var linked=0,reasonOnly=0;
+  rows.forEach(function(row){
+    var st=resultsRowState(row);
+    if(st.kind==="result")linked++;
+    else if(st.kind==="reason")reasonOnly++;
+  });
+  var total=rows.length,done=linked+reasonOnly;
+  return{total:total,done:done,linked:linked,reasonOnly:reasonOnly,togo:total-done};
+}
+function resultsPickNewestLastResult(candidates){
+  candidates=(candidates||[]).filter(function(c){return c&&c.module&&c.date;});
+  if(!candidates.length)return null;
+  candidates.sort(function(a,b){return new Date(b.date).getTime()-new Date(a.date).getTime();});
+  return candidates[0];
+}
+function resultsFormatMdy(dateStr){
+  if(!dateStr)return "";
+  var dateOnly=String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(dateOnly)return parseInt(dateOnly[2],10)+"/"+parseInt(dateOnly[3],10)+"/"+dateOnly[1];
+  var d=new Date(dateStr);
+  if(isNaN(d.getTime()))return String(dateStr);
+  return (d.getMonth()+1)+"/"+d.getDate()+"/"+d.getFullYear();
+}
+function resultsLastResultLineText(candidate){
+  if(!candidate||!candidate.module)return "No past result";
+  return "Last result: "+resultsModuleLabel(candidate.module)+" · "+resultsFormatMdy(candidate.date);
+}
+function resultsNormalizeSearchTerm(q){return String(q||"").trim().toLowerCase();}
+function resultsSearchMatch(asset,query){
+  var q=resultsNormalizeSearchTerm(query);
+  if(!q)return true;
+  if(!asset)return false;
+  var fields=[asset.CAC_Asset_ID,asset.Name,asset.Serial_Number];
+  for(var i=0;i<fields.length;i++){
+    if(String(fields[i]||"").toLowerCase().indexOf(q)>=0)return true;
+  }
+  return false;
+}
+function resultsFormatClock(dateInput){
+  var d=dateInput?new Date(dateInput):null;
+  if(!d||isNaN(d.getTime()))return "";
+  var hh=d.getHours(),mm=d.getMinutes();
+  var ampm=hh>=12?"PM":"AM";
+  var h12=hh%12;if(h12===0)h12=12;
+  return h12+":"+(mm<10?"0":"")+mm+" "+ampm;
+}
+function resultsOfflineLineState(info){
+  info=info||{};
+  if(info.status==="downloading")return "Downloading · "+(info.downloadedIndex||0)+" of "+(info.assetCount||0);
+  if(info.status==="not_downloaded"||!info.downloadedAt)return "Not downloaded — open with signal before leaving";
+  if(info.failedCount)return "Downloaded · "+info.failedCount+" asset"+(info.failedCount===1?"":"s")+" failed — Refresh with signal";
+  var clock=resultsFormatClock(info.downloadedAt);
+  if(info.hasServiceWorker)return "Ready for offline · "+(info.assetCount||0)+" assets · "+clock;
+  return "Deal downloaded · "+(info.assetCount||0)+" assets · "+clock;
+}
+function resultsKeepCacheOnFailure(oldData,attempt){
+  if(attempt&&attempt.ok)return attempt.data;
+  return oldData;
+}
+function resultsBuildRow(dealRow,equipment,lastCandidate,failedDownload){
+  var assetId=resultsLookupId(dealRow&&dealRow.Assets);
+  var state=resultsRowState(dealRow);
+  return{
+    assetId:assetId,
+    name:(equipment&&equipment.Name)||"",
+    amd:(equipment&&equipment.CAC_Asset_ID)||"",
+    serial:(equipment&&equipment.Serial_Number)||"",
+    done:state.done,
+    state:state,
+    lastResult:lastCandidate||null,
+    downloadFailed:!!failedDownload
+  };
+}
+function resultsBuildRows(dealRows,equipmentById,lastResultsById,failedIds){
+  equipmentById=equipmentById||{};lastResultsById=lastResultsById||{};failedIds=failedIds||{};
+  return (dealRows||[]).map(function(row){
+    var assetId=resultsLookupId(row&&row.Assets);
+    return resultsBuildRow(row,equipmentById[assetId],lastResultsById[assetId],failedIds[assetId]);
+  });
+}
+function resultsFilterRows(rows,query){
+  var q=resultsNormalizeSearchTerm(query);
+  if(!q)return rows||[];
+  return (rows||[]).filter(function(r){return resultsSearchMatch({CAC_Asset_ID:r.amd,Name:r.name,Serial_Number:r.serial},q);});
+}
+function resultsSplitTodoDone(rows){
+  rows=rows||[];
+  var todo=[],done=[];
+  rows.forEach(function(r){(r.done?done:todo).push(r);});
+  return{todo:todo,done:done};
+}
+function resultsDealAssetIds(rows){
+  var ids=[];
+  (rows||[]).forEach(function(r){var id=resultsLookupId(r&&r.Assets);if(id&&ids.indexOf(id)<0)ids.push(id);});
+  return ids;
+}
+function resultsChunk(arr,size){
+  var out=[];
+  for(var i=0;i<(arr||[]).length;i+=size)out.push(arr.slice(i,i+size));
+  return out;
+}
+function resultsCacheKey(base,dealId){return dealId?base+"_"+dealId:base;}
+function resultsCacheRead(key){
+  try{var raw=localStorage.getItem(key);if(!raw)return null;return JSON.parse(raw);}catch(e){return null;}
+}
+function resultsCacheWrite(key,data){
+  try{localStorage.setItem(key,JSON.stringify({downloadedAt:new Date().toISOString(),data:data}));return true;}
+  catch(e){showToast("Could not save Results download: "+e.message,5000);return false;}
+}
+var RESULTS_STALE_MS=60*60*1000;
+function resultsDealCacheFresh(dealId){
+  var c=resultsCacheRead(resultsCacheKey("fp_results_deal_assets",dealId));
+  if(!c||!c.downloadedAt)return false;
+  return (Date.now()-new Date(c.downloadedAt).getTime())<RESULTS_STALE_MS;
+}
+function loadResultsFromCache(dealId){
+  var da=resultsCacheRead(resultsCacheKey("fp_results_deal_assets",dealId));
+  var as=resultsCacheRead(resultsCacheKey("fp_results_assets",dealId));
+  var lr=resultsCacheRead(resultsCacheKey("fp_results_last",dealId));
+  var st=resultsCacheRead("fp_results_standards");
+  var pk=resultsCacheRead("fp_results_picklists");
+  A.resultsDealAssets=(da&&da.data)||[];
+  A.resultsEquipment=(as&&as.data)||{};
+  A.resultsLast=(lr&&lr.data)||{};
+  A.resultsStandards=(st&&st.data)||[];
+  A.resultsPicklists=(pk&&pk.data)||{};
+  A.resultsDownload.downloadedAt=(da&&da.downloadedAt)||null;
+  A.resultsDownload.assetCount=A.resultsDealAssets.length;
+  A.resultsDownload.status=A.resultsDealAssets.length?"complete":"not_downloaded";
+  A.resultsDownload.failedIds={};
+}
+function startResultsDealPick(){
+  A.dealPickerContext="results";
+  var openPicker=function(){openDealPickerModal();};
+  if(A.deals.length){openPicker();return;}
+  var cached=0;
+  try{cached=loadDealsFromCache()||0;}catch(e){}
+  if(cached){openPicker();return;}
+  showToast("Loading deals from Zoho...",3500);
+  loadDeals().then(function(){
+    if(A.deals.length)openPicker();
+    else showToast("No deals found — try Refresh from Zoho on Deals tab",5000);
+  });
+}
+function resultsShowAllState(){A._resultsShowAll=A._resultsShowAll||{todo:false,done:false};return A._resultsShowAll;}
+function showAllResultsTodo(){resultsShowAllState().todo=true;renderResultsLists();}
+function showAllResultsDone(){resultsShowAllState().done=true;renderResultsLists();}
+function resultsRowHtml(r,isDone){
+  var onclick="openResultsPlaceholder('"+esc(r.assetId||"")+"')";
+  if(!isDone){
+    var sub=r.downloadFailed?"<div style='color:var(--amber);font-size:11px'>Not downloaded — Refresh with signal</div>":"<div style='font-size:11px;color:var(--dim)'>"+esc(resultsLastResultLineText(r.lastResult))+"</div>";
+    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='font-weight:700'>"+esc(r.amd||"—")+" · "+esc(r.name||"")+"</div>"+sub+"</div>";
+  }
+  if(r.state.kind==="result"){
+    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='color:var(--green);font-weight:700'>&#10003; "+esc(r.state.name||"")+" · "+esc(r.state.label||"")+"</div><div style='font-size:11px;color:var(--dim)'>"+esc(r.amd||"")+" · "+esc(r.name||"")+"</div></div>";
+  }
+  return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='color:var(--amber);font-weight:700'>Not done: "+esc(r.state.reason||"")+"</div><div style='font-size:11px;color:var(--dim)'>"+esc(r.amd||"")+" · "+esc(r.name||"")+"</div></div>";
+}
+function renderResultsRowGroup(listId,titleId,moreId,rows,label,isDone){
+  var t=el(titleId);if(t)t.textContent=label+" · "+rows.length;
+  var showAll=resultsShowAllState()[isDone?"done":"todo"];
+  var shown=showAll?rows:rows.slice(0,3);
+  var list=el(listId);
+  if(list){
+    if(!rows.length)list.innerHTML="<div style='font-size:12px;color:var(--dim)'>None</div>";
+    else list.innerHTML=shown.map(function(r){return resultsRowHtml(r,isDone);}).join("");
+  }
+  var more=el(moreId);
+  if(more){
+    if(!showAll&&rows.length>3){more.style.display="";more.textContent="Show all "+rows.length;}
+    else more.style.display="none";
+  }
+}
+function renderResultsOfflineLine(){
+  var e=el("results-offline-line");if(!e)return;
+  var st=A.resultsDownload||{};
+  var hasSW=!!(typeof navigator!=="undefined"&&navigator.serviceWorker&&navigator.serviceWorker.controller);
+  e.textContent=resultsOfflineLineState({
+    status:st.status,
+    assetCount:st.assetCount||A.resultsDealAssets.length,
+    downloadedAt:st.downloadedAt,
+    failedCount:Object.keys(st.failedIds||{}).length,
+    hasServiceWorker:hasSW,
+    downloadedIndex:st.downloadedIndex||0
+  });
+  resultsCheckStorageWarning();
+}
+function resultsCheckStorageWarning(){
+  if(typeof navigator==="undefined"||!navigator.storage||!navigator.storage.estimate)return;
+  navigator.storage.estimate().then(function(est){
+    if(!est||!est.quota)return;
+    var pct=est.usage/est.quota;
+    var w=el("results-offline-line");
+    if(pct>=0.8&&w)w.textContent+=" — phone storage "+Math.round(pct*100)+"% full";
+  }).catch(function(){});
+}
+function renderResultsLists(){
+  var rows=resultsBuildRows(A.resultsDealAssets,A.resultsEquipment,A.resultsLast,(A.resultsDownload&&A.resultsDownload.failedIds)||{});
+  var q=(el("results-search")||{value:""}).value;
+  var filtered=resultsFilterRows(rows,q);
+  var split=resultsSplitTodoDone(filtered);
+  var counts=resultsDoneCounts(rows);
+  var pc=el("results-progress-count");if(pc)pc.textContent=counts.done+" of "+counts.total+" done";
+  var pf=el("results-progress-fill");if(pf)pf.style.width=(counts.total?Math.round(counts.done/counts.total*100):0)+"%";
+  var pd=el("results-progress-detail");if(pd)pd.textContent=counts.linked+" results linked · "+counts.reasonOnly+" not done · "+counts.togo+" to go";
+  renderResultsRowGroup("results-todo-list","results-todo-title","results-todo-more",split.todo,"To do",false);
+  renderResultsRowGroup("results-done-list","results-done-title","results-done-more",split.done,"Done",true);
+}
+function closeResultsPlaceholder(){
+  var main=el("results-main"),ph=el("results-placeholder");
+  if(main)main.style.display="";
+  if(ph)ph.style.display="none";
+}
+function openResultsPlaceholder(assetId){
+  var rows=resultsBuildRows(A.resultsDealAssets,A.resultsEquipment,A.resultsLast,(A.resultsDownload&&A.resultsDownload.failedIds)||{});
+  var row=rows.filter(function(r){return r.assetId===assetId;})[0];
+  var main=el("results-main"),ph=el("results-placeholder");
+  if(main)main.style.display="none";
+  if(ph)ph.style.display="";
+  var t=el("results-ph-title");if(t)t.textContent=row?(esc(row.amd)+" · "+esc(row.name)):"Asset";
+  var b=el("results-ph-body");
+  if(b){
+    if(row&&row.state.kind==="result")b.innerHTML="Linked result: "+esc(row.state.name||"")+" · "+esc(row.state.label||"");
+    else if(row&&row.state.kind==="reason")b.innerHTML="Not done: "+esc(row.state.reason||"");
+    else b.innerHTML="AMD: "+esc(row?row.amd:"")+"<br/>"+esc(row?resultsLastResultLineText(row.lastResult):"");
+  }
+}
+function scanResultsAsset(){
+  var main=el("results-main"),ph=el("results-placeholder");
+  if(main)main.style.display="none";
+  if(ph)ph.style.display="";
+  var t=el("results-ph-title");if(t)t.textContent="Scan label or nameplate";
+  var b=el("results-ph-body");if(b)b.textContent="Camera and AI read come in the next update. Use search or tap a To do row for now.";
+}
+async function refreshResultsDealAssetsOnly(){
+  if(!A.sel)return;
+  try{
+    var tokOk=await refreshZohoToken();
+    if(!tokOk)return;
+    var r=await zohoProxyFetch({action:"get_deal_assets",deal_id:A.sel.id},ZOHO_FETCH_MS);
+    if(!r.ok)return;
+    var d=await r.json();
+    if(d&&d.ok&&Array.isArray(d.data)){
+      A.resultsDealAssets=d.data;
+      A.resultsDownload.assetCount=resultsDealAssetIds(d.data).length;
+      resultsCacheWrite(resultsCacheKey("fp_results_deal_assets",A.sel.id),d.data);
+      renderResultsLists();
+    }
+  }catch(e){}
+}
+async function downloadResultsDeal(dealId){
+  A.resultsDownload=A.resultsDownload||{};
+  A.resultsDownload.status="downloading";
+  A.resultsDownload.downloadedIndex=0;
+  A.resultsDownload.failedIds={};
+  renderResultsOfflineLine();
+  try{
+    var tokOk=await refreshZohoToken();
+    if(!tokOk)throw new Error(zohoRefreshFailMsg());
+    var dr=await zohoProxyFetch({action:"get_deal_assets",deal_id:dealId},ZOHO_FETCH_MS);
+    var drj=await dr.json();
+    var dealRows=(drj&&drj.ok&&Array.isArray(drj.data))?drj.data:resultsKeepCacheOnFailure(A.resultsDealAssets,{ok:false});
+    A.resultsDealAssets=dealRows;
+    resultsCacheWrite(resultsCacheKey("fp_results_deal_assets",dealId),dealRows);
+    var ids=resultsDealAssetIds(dealRows);
+    A.resultsDownload.assetCount=ids.length;
+    var equipMap=Object.assign({},A.resultsEquipment);
+    var idBatches=resultsChunk(ids,100);
+    for(var i=0;i<idBatches.length;i++){
+      try{
+        var er=await zohoProxyFetch({action:"get_equipment_batch",ids:idBatches[i]},ZOHO_FETCH_MS);
+        var ej=await er.json();
+        if(ej&&ej.ok&&ej.data)Object.assign(equipMap,ej.data);
+        else idBatches[i].forEach(function(aid){A.resultsDownload.failedIds[aid]=true;});
+      }catch(ee){idBatches[i].forEach(function(aid){A.resultsDownload.failedIds[aid]=true;});}
+      A.resultsDownload.downloadedIndex=Math.min(ids.length,(i+1)*100);
+      renderResultsOfflineLine();
+    }
+    A.resultsEquipment=equipMap;
+    resultsCacheWrite(resultsCacheKey("fp_results_assets",dealId),equipMap);
+    var lastMap=Object.assign({},A.resultsLast);
+    var lastBatches=resultsChunk(ids,10);
+    for(var j=0;j<lastBatches.length;j+=2){
+      var pair=lastBatches.slice(j,j+2);
+      var pairResults=await Promise.all(pair.map(function(batch){
+        return zohoProxyFetch({action:"get_last_results",ids:batch},ZOHO_FETCH_MS).then(function(resp){return resp.json();}).catch(function(){return null;});
+      }));
+      pairResults.forEach(function(rj,bi){
+        var batch=pair[bi];
+        if(rj&&rj.ok&&rj.data){
+          Object.keys(rj.data).forEach(function(aid){
+            var entry=rj.data[aid];
+            if(entry&&entry.ok)lastMap[aid]=entry;
+            else A.resultsDownload.failedIds[aid]=true;
+          });
+        }else{
+          (batch||[]).forEach(function(aid){A.resultsDownload.failedIds[aid]=true;});
+        }
+      });
+    }
+    A.resultsLast=lastMap;
+    resultsCacheWrite(resultsCacheKey("fp_results_last",dealId),lastMap);
+    try{
+      var sr=await zohoProxyFetch({action:"get_standards"},ZOHO_FETCH_MS);
+      var sj=await sr.json();
+      if(sj&&sj.ok&&sj.data){A.resultsStandards=sj.data;resultsCacheWrite("fp_results_standards",sj.data);}
+    }catch(se){}
+    try{
+      var pr=await zohoProxyFetch({action:"get_results_picklists"},ZOHO_FETCH_MS);
+      var pj=await pr.json();
+      if(pj&&pj.ok&&pj.data){A.resultsPicklists=pj.data;resultsCacheWrite("fp_results_picklists",pj.data);}
+    }catch(pe){}
+    A.resultsDownload.status="complete";
+    A.resultsDownload.downloadedAt=new Date().toISOString();
+    if(typeof navigator!=="undefined"&&navigator.storage&&navigator.storage.persist){try{navigator.storage.persist();}catch(pe2){}}
+  }catch(e){
+    A.resultsDownload.status=A.resultsDealAssets.length?"complete":"not_downloaded";
+    showToast("Results download failed: "+(e.message||e),5000);
+  }
+  renderResultsOfflineLine();
+  renderResultsLists();
+}
+async function maybeDownloadResultsDeal(force){
+  if(!A.sel)return;
+  if(!force){
+    if(A.resultsDownload&&A.resultsDownload.status==="downloading")return;
+    if(resultsDealCacheFresh(A.sel.id)&&Object.keys((A.resultsDownload&&A.resultsDownload.failedIds)||{}).length===0){
+      if(typeof navigator!=="undefined"&&navigator.onLine!==false)refreshResultsDealAssetsOnly();
+      return;
+    }
+  }
+  if(typeof navigator!=="undefined"&&navigator.onLine===false){
+    if(!A.resultsDealAssets.length){A.resultsDownload.status="not_downloaded";renderResultsOfflineLine();}
+    return;
+  }
+  await downloadResultsDeal(A.sel.id);
+}
+function refreshResultsFromZoho(){
+  if(!A.sel){startResultsDealPick();return;}
+  maybeDownloadResultsDeal(true);
+}
+function renderResultsTab(){
+  var bar=el("results-deal-bar"),nodeal=el("results-no-deal-bar"),main=el("results-main");
+  if(!A.sel){
+    if(bar)bar.style.display="none";
+    if(nodeal)nodeal.style.display="flex";
+    if(main)main.style.display="none";
+    closeResultsPlaceholder();
+    startResultsDealPick();
+    return;
+  }
+  if(nodeal)nodeal.style.display="none";
+  if(bar)bar.style.display="block";
+  closeResultsPlaceholder();
+  var acct=el("results-db-acct");if(acct)acct.textContent=A.sel.Account_Name||"";
+  var info=el("results-db-info");if(info)info.textContent=A.sel.Deal_Name||"";
+  if(A.resultsDealIdLoaded!==A.sel.id){
+    A.resultsDealIdLoaded=A.sel.id;
+    loadResultsFromCache(A.sel.id);
+  }
+  renderResultsOfflineLine();
+  renderResultsLists();
+  maybeDownloadResultsDeal();
 }
 function bindHelpBoxes(){
   var boxes=document.querySelectorAll("details.help-box[data-help-id]");
@@ -2461,6 +2848,10 @@ function selectDeal(id,opts){
   }
   if(tab==="wo"){
     go("wo");
+    return;
+  }
+  if(tab==="results"){
+    go("results");
     return;
   }
   go("capture");
@@ -12084,6 +12475,7 @@ function openDealPickerModal(){
   if(title){
     if(A.inboxPickerItemId)title.textContent="Link to Deal";
     else if(A.dealPickerContext==="assets")title.textContent="Pick deal for new asset";
+    else if(A.dealPickerContext==="results")title.textContent="Pick deal for Results";
     else if(isCopyCaptureDealPicker())title.textContent="Copy visit to deals";
     else title.textContent="Select Deal";
   }
@@ -12193,6 +12585,11 @@ function pickInboxDeal(dealId){
     selectDeal(dealId,{stayOnTab:"assets"});
     closeInboxDealPicker();
     applyAssetDealPick();
+    return;
+  }
+  if(A.dealPickerContext==="results"){
+    selectDeal(dealId,{stayOnTab:"results"});
+    closeInboxDealPicker();
     return;
   }
   selectDeal(dealId,{stayOnTab:"inbox"});

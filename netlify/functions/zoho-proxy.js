@@ -1,6 +1,6 @@
 const https = require("https");
 const crypto = require("crypto");
-var PROXY_BUILD = "297";
+var PROXY_BUILD = "298";
 
 // Warm-instance cache — Zoho access tokens never leave this function.
 var cachedZohoToken = null;
@@ -1426,6 +1426,202 @@ exports.handler = async function(event) {
         headers: { "Authorization": "Zoho-oauthtoken " + token, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(dealPayload) }
       }, dealPayload);
       return { statusCode: dealUpdateResult.status, headers: h, body: JSON.stringify({ ok: dealUpdateResult.status >= 200 && dealUpdateResult.status < 300, already_linked: exists, response: dealUpdateResult.body }) };
+    }
+
+    // ---- Results tab (screen 1), read-only. docs/RESULTS_TAB_DESIGN.md ----
+    if (data.action === "get_deal_assets") {
+      var resultsDealId = String(data.deal_id || "").trim();
+      if (!resultsDealId) return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: [] }) };
+      var dealAssetsResult = await req({
+        hostname: "www.zohoapis.com",
+        path: "/crm/v3/Deals/" + encodeURIComponent(resultsDealId) + "?fields=Assets_and_Checklist",
+        method: "GET",
+        headers: { "Authorization": "Zoho-oauthtoken " + token }
+      });
+      if (dealAssetsResult.status < 200 || dealAssetsResult.status >= 300) {
+        return { statusCode: dealAssetsResult.status, headers: h, body: dealAssetsResult.body };
+      }
+      var dealAssetRows = [];
+      try {
+        var dealAssetRec = (JSON.parse(dealAssetsResult.body).data || [])[0] || {};
+        dealAssetRows = Array.isArray(dealAssetRec.Assets_and_Checklist) ? dealAssetRec.Assets_and_Checklist : [];
+      } catch (dae) {}
+      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: dealAssetRows }) };
+    }
+
+    if (data.action === "get_equipment_batch") {
+      var equipBatchIds = Array.isArray(data.ids) ? data.ids.filter(Boolean).slice(0, 100) : [];
+      if (!equipBatchIds.length) return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: {} }) };
+      var equipBatchFields = "Name,CAC_Asset_ID,Serial_Number,Engineering_Units,Empty_Distance,Span_Distance,PV_Zero,PV_Span,Instrument_Resolution_Increment_Amount,Model_AI_Specs,Frequency";
+      var equipBatchResult = await req({
+        hostname: "www.zohoapis.com",
+        path: "/crm/v3/Equipments?ids=" + equipBatchIds.map(function (id) { return encodeURIComponent(id); }).join(",") + "&fields=" + equipBatchFields,
+        method: "GET",
+        headers: { "Authorization": "Zoho-oauthtoken " + token }
+      });
+      if (equipBatchResult.status < 200 || equipBatchResult.status >= 300) {
+        return { statusCode: equipBatchResult.status, headers: h, body: equipBatchResult.body };
+      }
+      var equipBatchMap = {};
+      try {
+        var equipBatchRows = JSON.parse(equipBatchResult.body).data || [];
+        equipBatchRows.forEach(function (rec) { if (rec && rec.id) equipBatchMap[rec.id] = rec; });
+      } catch (ebe) {}
+      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: equipBatchMap }) };
+    }
+
+    if (data.action === "get_last_results") {
+      var lastResultIds = Array.isArray(data.ids) ? data.ids.filter(Boolean).slice(0, 10) : [];
+      var lastResultModules = ["Certificates", "Results1", "LS_Drawdown", "CustomModule6"];
+      var lastResultsOut = {};
+      async function newestResultForAsset(assetId) {
+        try {
+          var hits = await Promise.all(lastResultModules.map(function (mod) {
+            return req({
+              hostname: "www.zohoapis.com",
+              path: "/crm/v3/" + mod + "/search?criteria=" + encodeURIComponent("(Asset_Main_Details_Lookup:equals:" + assetId + ")") + "&fields=Date_Performed",
+              method: "GET",
+              headers: { "Authorization": "Zoho-oauthtoken " + token }
+            }).then(function (r) {
+              if (r.status < 200 || r.status >= 300) return null;
+              try {
+                var rows = JSON.parse(r.body).data || [];
+                if (!rows.length) return null;
+                rows.sort(function (a, b) { return new Date(b.Date_Performed || 0) - new Date(a.Date_Performed || 0); });
+                return { module: mod, id: rows[0].id, date: rows[0].Date_Performed };
+              } catch (pe) { return null; }
+            }).catch(function () { return null; });
+          }));
+          var found = hits.filter(Boolean);
+          if (!found.length) { lastResultsOut[assetId] = { ok: true, module: null, date: null }; return; }
+          found.sort(function (a, b) { return new Date(b.date || 0) - new Date(a.date || 0); });
+          var winner = found[0];
+          if (winner.module === "Certificates") {
+            var winnerCertResult = await req({
+              hostname: "www.zohoapis.com",
+              path: "/crm/v3/Certificates/" + encodeURIComponent(winner.id),
+              method: "GET",
+              headers: { "Authorization": "Zoho-oauthtoken " + token }
+            });
+            if (winnerCertResult.status >= 200 && winnerCertResult.status < 300) {
+              try { winner.certificate = (JSON.parse(winnerCertResult.body).data || [])[0] || null; } catch (ce) {}
+            }
+          }
+          lastResultsOut[assetId] = { ok: true, module: winner.module, id: winner.id, date: winner.date, certificate: winner.certificate || null };
+        } catch (ae) {
+          lastResultsOut[assetId] = { ok: false, error: ae.message || String(ae) };
+        }
+      }
+      for (var lri = 0; lri < lastResultIds.length; lri++) {
+        await newestResultForAsset(lastResultIds[lri]);
+      }
+      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: lastResultsOut }) };
+    }
+
+    if (data.action === "get_standards") {
+      var standardsFields = "Name,Internal_Asset_Name,Brand,Part_Number,Serial_Number,Description,Users,Use_Status,Calibration_Due_Date";
+      var standardsRows = [];
+      var standardsPage = 1;
+      while (standardsPage <= 10) {
+        var standardsResult = await req({
+          hostname: "www.zohoapis.com",
+          path: "/crm/v3/Internal_Assets?per_page=200&page=" + standardsPage + "&fields=" + standardsFields,
+          method: "GET",
+          headers: { "Authorization": "Zoho-oauthtoken " + token }
+        });
+        if (standardsResult.status === 204) break;
+        if (standardsResult.status < 200 || standardsResult.status >= 300) {
+          return { statusCode: standardsResult.status, headers: h, body: standardsResult.body };
+        }
+        var standardsParsed = {};
+        try { standardsParsed = JSON.parse(standardsResult.body); } catch (ste) { break; }
+        var standardsBatch = standardsParsed.data || [];
+        standardsRows = standardsRows.concat(standardsBatch);
+        if (!standardsParsed.info || !standardsParsed.info.more_records) break;
+        standardsPage++;
+      }
+      var standardUseCounts = {};
+      var certUsePage = 1;
+      var certUseCutoff = Date.now() - 365 * 24 * 60 * 60 * 1000;
+      while (certUsePage <= 3) {
+        var certUseResult = await req({
+          hostname: "www.zohoapis.com",
+          path: "/crm/v3/Certificates?per_page=200&page=" + certUsePage + "&sort_by=Date_Performed&sort_order=desc&fields=Standard_1,Standard_2,Standard_3,Technician,Date_Performed",
+          method: "GET",
+          headers: { "Authorization": "Zoho-oauthtoken " + token }
+        });
+        if (certUseResult.status === 204) break;
+        if (certUseResult.status < 200 || certUseResult.status >= 300) break;
+        var certUseParsed = {};
+        try { certUseParsed = JSON.parse(certUseResult.body); } catch (cue) { break; }
+        var certUseRows = certUseParsed.data || [];
+        var certUseStop = false;
+        certUseRows.forEach(function (rec) {
+          var when = rec.Date_Performed ? new Date(rec.Date_Performed).getTime() : 0;
+          if (when && when < certUseCutoff) { certUseStop = true; return; }
+          [rec.Standard_1, rec.Standard_2, rec.Standard_3].forEach(function (std) {
+            if (!std || !std.id) return;
+            var techId = (rec.Technician && rec.Technician.id) || "unknown";
+            if (!standardUseCounts[std.id]) standardUseCounts[std.id] = { total: 0, byTechnician: {} };
+            standardUseCounts[std.id].total++;
+            standardUseCounts[std.id].byTechnician[techId] = (standardUseCounts[std.id].byTechnician[techId] || 0) + 1;
+          });
+        });
+        if (certUseStop || !certUseParsed.info || !certUseParsed.info.more_records) break;
+        certUsePage++;
+      }
+      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: { standards: standardsRows, useCounts: standardUseCounts } }) };
+    }
+
+    if (data.action === "get_results_picklists") {
+      var certFieldsResult = await req({
+        hostname: "www.zohoapis.com",
+        path: "/crm/v3/settings/fields?module=Certificates",
+        method: "GET",
+        headers: { "Authorization": "Zoho-oauthtoken " + token }
+      });
+      var toleranceStandardValues = [], instrumentTypeValues = [];
+      if (certFieldsResult.status >= 200 && certFieldsResult.status < 300) {
+        try {
+          var certFieldsBody = JSON.parse(certFieldsResult.body);
+          toleranceStandardValues = picklistValuesFromFieldsBody(certFieldsBody, "Tolerance_Standard_Used");
+          instrumentTypeValues = picklistValuesFromFieldsBody(certFieldsBody, "Instrument_Type");
+        } catch (cfe) {}
+      }
+      var dealFieldsResult = await req({
+        hostname: "www.zohoapis.com",
+        path: "/crm/v3/settings/fields?module=Deals",
+        method: "GET",
+        headers: { "Authorization": "Zoho-oauthtoken " + token }
+      });
+      var fulfillmentValues = [];
+      if (dealFieldsResult.status >= 200 && dealFieldsResult.status < 300) {
+        try {
+          var dealFieldsBody = JSON.parse(dealFieldsResult.body);
+          var checklistSubformModule = subformModuleApiFromFieldsBody(dealFieldsBody, "Assets_and_Checklist") || "Assets_and_Checklist";
+          var checklistFieldsResult = await req({
+            hostname: "www.zohoapis.com",
+            path: "/crm/v3/settings/fields?module=" + encodeURIComponent(checklistSubformModule),
+            method: "GET",
+            headers: { "Authorization": "Zoho-oauthtoken " + token }
+          });
+          if (checklistFieldsResult.status >= 200 && checklistFieldsResult.status < 300) {
+            fulfillmentValues = picklistValuesFromFieldsBody(JSON.parse(checklistFieldsResult.body), "Fullfillment_Details");
+          }
+        } catch (dfe) {}
+      }
+      return {
+        statusCode: 200,
+        headers: h,
+        body: JSON.stringify({
+          ok: true,
+          data: {
+            toleranceStandardUsed: toleranceStandardValues,
+            instrumentType: instrumentTypeValues,
+            fullfillmentDetails: fulfillmentValues
+          }
+        })
+      };
     }
 
     if (data.action === "list_engineering_units") {

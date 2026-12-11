@@ -47,6 +47,7 @@ Build v308 builds on the Android field workflow with the Inbox voice pipeline, A
 - technician selection on each device (loaded from Zoho `Internal_Assets.Users`)
 - Zoho deal selection with Deal Selection Workflow card
 - **WO tab** — Zoho Meetings as work orders (User / Technician from Settings, start-of-day first). Open a meeting to edit its Zoho fields; each field has → AI; Save writes the meeting.
+- **Results tab** (screen 1, read-only, admin-only for now) — the active deal's asset list with To do / Done counts, search, and an offline download so the list, counts, and search work with no signal. Writing calibration results to Zoho (Certificates first) is a later slice. See `docs/RESULTS_TAB_DESIGN.md`.
 - GPS capture with View on OpenStreetMap link
 - photo and video field documentation with labels, sync status, and phone Downloads backup
 - local History save **before** Zoho/network steps

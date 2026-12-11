@@ -5,9 +5,9 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 **Maintain this file on every meaningful change** — feature PR, bug fix, doc update, field-test finding, or user decision to defer/decline work. Bump the `Last updated` line and add a short entry under the right section. Do not rely on chat history alone.
 
 ```text
-Last updated: 2026-09-23
-Current live version: v409
-Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=409
+Last updated: 2026-12-11
+Current live version: v410
+Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=410
 ```
 
 ---
@@ -26,6 +26,7 @@ Related docs (detail, not status):
 - `docs/CAPSTONE_FIELD_TEST_LOG.md` — log Android test results
 - `docs/PLAUD_INTEGRATION.md` — Plaud Note Pro + Inbox tab design and build phases
 - `docs/WO_TAB_DESIGN.md` — WO (Work Order) tab ideas; meeting as the visit ticket
+- `docs/RESULTS_TAB_DESIGN.md` — Results tab design; calibration results entry (Certificates first, Result 1 / LS Drawdown later)
 
 ---
 
@@ -35,6 +36,7 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
+| v410 | — | **Results tab, screen 1 (deal asset list) — read-only first slice.** New tab between Assets and IA, RBAC off by default for non-admin until the Certificate flow works (`isTabAllowed("results")`). Shows the active deal's assets with a progress count (`37 of 51 done`), To do / Done lists (first 3 + Show all), search by AMD number (with or without the prefix), name, or serial, and an offline line with 5 exact states (`Ready for offline`, `Deal downloaded`, `Downloading · N of M`, `Downloaded · N assets failed`, `Not downloaded`). The deal downloads automatically (deal rows, equipment in batches of 100, last result per asset in batches of 10, reference standards, picklists) and is cached in `fp_results_deal_assets_<dealId>`, `fp_results_assets_<dealId>`, `fp_results_last_<dealId>`, `fp_results_standards`, `fp_results_picklists`; a failed refresh keeps the prior download rather than blanking the list. Tapping a row opens a screen-2 placeholder (asset, AMD number, last result, Back) — no camera, no AI call, and no Zoho write anywhere in this slice. `RESULTS_FLAGS.meterRead` and `resultsMeterAvailable()` are wired for a later Read from meter button but render nothing yet. Proxy build **298** adds five read-only actions: `get_deal_assets`, `get_equipment_batch`, `get_last_results`, `get_standards`, `get_results_picklists`. `node tests/results-tab.js`. Spec: `docs/RESULTS_TAB_DESIGN.md`. Branch `results-tab-screen1`, not yet merged to main. |
 | v409 | — | **A serial number no longer claims an asset** — reported from the field as "it asks that there's an existing one, and then it writes over the other asset that has the same serial number and changes all the data." Saving a new asset looked the serial up in Zoho first and, on a match, offered to update that record instead; saying yes overwrote the other asset with the form in front of the technician. Add New now always creates a new record, whatever the serial is, and only an asset the technician searched for and loaded is ever updated. If Zoho itself has Serial_Number set as a unique field, the save error now names the field and says where to turn that setting off. `node tests/asset-duplicate-serial.js`. |
 | v408 | #299 | **WO meeting form reads in work-order order** — Title, Venue, Location, From, To, Contact Name, Deal, Meeting Status, Host, Participants, Description, Deal Description; every other layout field follows and the **All day** checkbox is last. Placement is by `api_name` or, for a renamed/custom field, by its Zoho label — which is what puts the shop's own layout in order, where the status field is `Work_Status`, Host is the `Owner` lookup, and the venue field is labeled Location. Participants is shown read-only (Zoho participant list, never sent back). Deal Description is a real field on that layout; CapStone only adds its own read-only row from the linked deal when the layout has none. `node tests/wo-tab.js`. |
 | v407 | #298 | **Active on the WO tab stops listing meetings that are already over** — reported from the field as "Meeting fields, I did a refresh for active meetings. It is displaying others status meetings as well completed." When Zoho sends no Meeting Status for a meeting — the field is not on the Meetings layout, or the proxy had to drop it to make the GET succeed — v400 let that statusless meeting through **every** chip, including Active, so a refresh with Active selected listed last month's finished work beside today's. CapStone now reads the missing status off the calendar instead: a meeting is **Active through the end of the day it is scheduled on**, then **Completed**; a cancelled meeting is Cancelled, and a meeting with no date stays Active. A status Zoho did send always wins, and a derived status is only ever displayed and filtered on — it is never written back to Zoho or into the meeting form. The card pill says `(from the date)`, the count line says how many were read that way, the Completed chip now appears for those meetings, and the sync line names the missing status field (proxy build **297** returns `__fp_status_field_dropped`) so the fix in Zoho is obvious. `node tests/wo-tab.js`. |
