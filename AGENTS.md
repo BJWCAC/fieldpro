@@ -40,6 +40,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 - `node tests/asset-duplicate-serial.js` (plain Node script; required for any change to how an asset save decides between creating and updating a Zoho record)
 - `node tests/results-tab.js` (plain Node script; required for any change to Results tab done counts, last-result selection, search, or offline line states)
 - `node tests/results-setup.js` (plain Node script; required for any change to Results screens 2–3: AMD/serial matching, result type pre-select, copy-forward, tolerance source, spec confirmations, standards order, or Results drafts in IndexedDB)
+- `node tests/results-inprogress.js` (plain Node script; required for any change to the Results **In progress** marks, To do order, Back / discard, or resuming a Results draft on reload or app start)
 - `node tests/pending-sync.js` (plain Node script; required for any change to Pending Sync / Pending AI retry, the IndexedDB read a retry depends on, Needs attention, or the retry lock)
 - `node tests/results-storage.js` (plain Node script; required for any change to where or how the Results download is stored — IndexedDB `results_cache`, field slimming, failed-stage handling, boot cleanup of `fp_results_*`)
 - `git diff --check`

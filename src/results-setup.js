@@ -388,14 +388,14 @@ function saveResultsDraftNow(opts){
   if(!rec)return Promise.resolve({ok:false,error:"no draft"});
   rec.updated=new Date().toISOString();
   A.resultsDraft.updated=rec.updated;
-  var records=[rec,{key:RESULTS_ACTIVE_KEY,dealId:rec.dealId,assetId:rec.assetId,screen:rec.screen,at:rec.updated}];
+  var records=[rec,{key:RESULTS_ACTIVE_KEY,dealId:rec.dealId,assetId:rec.assetId,screen:rec.screen,at:rec.updated,deal:resultsDealSummary(rec.dealId)}];
   if(opts.picks)records.push({key:RESULTS_PICKS_KEY,picks:opts.picks});
   A._resultsSaveChain=(A._resultsSaveChain||Promise.resolve()).then(function(){
     return fpIdbDraftPutMany(records);
   }).then(function(r){
     A.resultsDraftSave=r.ok?{ok:true,at:rec.updated}:{ok:false,error:r.error||"write failed",at:rec.updated};
     if(!r.ok)showToast("Could not save this result on the phone: "+(r.error||"write failed")+". What's on screen is kept — tap Save now to try again.",7000);
-    else if(A.resultsInProgress)A.resultsInProgress[rec.assetId]=true;
+    else resultsSetInProgress(rec.dealId,rec.assetId,rec.updated);
     resultsRenderStatusLine();
     return r;
   });
@@ -430,6 +430,70 @@ function resultsLoadPicks(){
 
 // ======================= Screen 1 hooks =======================
 
+// Screen 1's In progress marks. The map belongs to one deal; a draft saved adds
+// its asset, a draft discarded removes it, and screen 1 is redrawn when a mark
+// changes. Showing screen 1 re-reads the draft keys from the phone.
+// on: the draft's save time (ISO), or false to remove the mark.
+function resultsSetInProgress(dealId,assetId,on){
+  if(!dealId||!assetId)return;
+  if(!A.resultsInProgress||A.resultsInProgressDeal!==dealId){A.resultsInProgress={};A.resultsInProgressDeal=dealId;}
+  var was=A.resultsInProgress[assetId]||"";
+  if(on)A.resultsInProgress[assetId]=(typeof on==="string"&&on)||new Date().toISOString();else delete A.resultsInProgress[assetId];
+  // Redraw when the mark or the order changes (the newest draft goes on top).
+  if((A.resultsInProgress[assetId]||"")!==was&&A.sel&&A.sel.id===dealId&&typeof renderResultsLists==="function")renderResultsLists();
+}
+function resultsRefreshInProgress(dealId){
+  if(!dealId)return Promise.resolve({ok:false});
+  var prefix=resultsDraftPrefix(dealId);
+  return fpIdbDraftKeys(prefix).then(function(r){
+    if(!r.ok)return r;
+    return fpIdbDraftGetMany(r.value).then(function(g){
+      if(!g.ok)return g;
+      var map={};
+      r.value.forEach(function(k){var d=g.value[k];map[String(k).slice(prefix.length)]=(d&&(d.updated||d.created))||"1970-01-01T00:00:00.000Z";});
+      A.resultsInProgress=map;A.resultsInProgressDeal=dealId;
+      if(A.sel&&A.sel.id===dealId&&typeof renderResultsLists==="function")renderResultsLists();
+      return g;
+    });
+  });
+}
+function resultsDealSummary(dealId){
+  var s=A.sel&&A.sel.id===dealId?A.sel:null;
+  return{id:dealId,Deal_Name:(s&&s.Deal_Name)||"",Account_Name:(s&&s.Account_Name)||"",Account_Id:(s&&s.Account_Id)||""};
+}
+// After a reload no deal is selected (the app opens on Deals). If the tech was
+// in the middle of an asset, reopen that deal on the Results tab rather than
+// asking for a deal again. Resolves true when it did.
+function resultsResumeActiveDeal(){
+  return fpIdbDraftGetMany([RESULTS_ACTIVE_KEY]).then(function(a){
+    var p=a.ok&&a.value[RESULTS_ACTIVE_KEY];
+    if(!p||!p.dealId||!p.assetId||A.sel)return false;
+    var dealId=String(p.dealId);
+    var found=(A.deals||[]).find(function(x){return x&&String(x.id)===dealId;});
+    if(found&&typeof selectDeal==="function"){selectDeal(found.id,{stayOnTab:"results"});return !!A.sel;}
+    var dl=p.deal||{};
+    A.sel={id:dealId,Deal_Name:dl.Deal_Name||"",Account_Name:dl.Account_Name||"",Account_Id:dl.Account_Id||"",Stage:"",Amount:null,Description:"",Owner:"",Closing_Date:null};
+    if(typeof updateDealUI==="function")updateDealUI();
+    if(typeof go==="function")go("results");else if(typeof renderResultsTab==="function")renderResultsTab();
+    return true;
+  });
+}
+// On app start: if a Results draft was left open on an asset, open the Results
+// tab on it (same asset, same screen). Runs after the Capture and Asset draft
+// prompts; does nothing if either took the screen or another deal is selected.
+function resultsResumeOnStart(){
+  var deals=el("p-deals");
+  if(deals&&deals.classList&&!deals.classList.contains("on"))return Promise.resolve(false);
+  if(A.draftRestored||A.assetDraftRestored)return Promise.resolve(false);
+  return fpIdbDraftGetMany([RESULTS_ACTIVE_KEY]).then(function(a){
+    var p=a.ok&&a.value[RESULTS_ACTIVE_KEY];
+    if(!p||!p.dealId||!p.assetId)return false;
+    if(A.sel&&String(A.sel.id)!==String(p.dealId))return false;
+    if(A.sel){if(typeof go==="function")go("results");return true;}
+    return resultsResumeActiveDeal();
+  });
+}
+
 // Called after screen 1 draws for a deal: mark In progress rows, then reopen
 // the asset and screen the tech was on (leaving the tab, closing the app or a
 // reload never starts over).
@@ -438,13 +502,9 @@ function resultsAfterScreen1Load(dealId){
   if(A.resultsDraft&&A.resultsDraft.dealId!==dealId)A.resultsDraft=null;
   if(A.resultsDraft&&A.resultsDraft.dealId===dealId&&resultsUi().mode!=="list")resultsRender();
   else if(!A.resultsDraft)resultsUi().mode="list";
-  return fpIdbDraftKeys(resultsDraftPrefix(dealId)).then(function(r){
+  return resultsRefreshInProgress(dealId).then(function(r){
     if(!r.ok)return;
-    var map={};
-    r.value.forEach(function(k){map[String(k).slice(resultsDraftPrefix(dealId).length)]=true;});
-    A.resultsInProgress=map;
     if(!A.sel||A.sel.id!==dealId)return;
-    if(typeof renderResultsLists==="function")renderResultsLists();
     if(A.resultsDraft&&A.resultsDraft.dealId===dealId)return;
     return fpIdbDraftGetMany([RESULTS_ACTIVE_KEY]).then(function(a){
       var p=a.ok&&a.value[RESULTS_ACTIVE_KEY];
@@ -545,24 +605,29 @@ function resultsSearchInstead(){
 // Back to screen 1. The draft stays (the row shows In progress); the tab
 // opens on the list next time instead of reopening this asset.
 function resultsBackToList(){
+  var dealId=(A.resultsDraft&&A.resultsDraft.dealId)||(A.sel&&A.sel.id);
   resultsUi().mode="list";
   A.resultsDraft=null;
-  fpIdbDraftDeleteMany([RESULTS_ACTIVE_KEY]);
+  // Wait for writes still on their way, so the pointer delete lands last.
+  var after=A._resultsSaveChain||Promise.resolve();
   if(typeof closeResultsPlaceholder==="function")closeResultsPlaceholder();
   if(typeof renderResultsLists==="function")renderResultsLists();
+  return after.then(function(){return fpIdbDraftDeleteMany([RESULTS_ACTIVE_KEY]);}).then(function(){return resultsRefreshInProgress(dealId);});
 }
 function resultsDiscardDraft(){
   var d=A.resultsDraft;if(!d)return;
   if(!confirm("Discard the draft for "+(resultsAmdFor(d.assetId)||"this asset")+"? Everything entered for it on this phone is deleted."))return;
   var key=resultsDraftKey(d.dealId,d.assetId),assetId=d.assetId;
-  fpIdbDraftDeleteMany([key,RESULTS_ACTIVE_KEY]).then(function(r){
+  var dealId=d.dealId;
+  return (A._resultsSaveChain||Promise.resolve()).then(function(){return fpIdbDraftDeleteMany([key,RESULTS_ACTIVE_KEY]);}).then(function(r){
     if(!r.ok){showToast("Could not discard the draft: "+r.error,6000);return;}
-    if(A.resultsInProgress)delete A.resultsInProgress[assetId];
     A.resultsDraft=null;
     resultsUi().mode="list";
     if(typeof closeResultsPlaceholder==="function")closeResultsPlaceholder();
+    resultsSetInProgress(dealId,assetId,false);
     if(typeof renderResultsLists==="function")renderResultsLists();
     showToast("Draft discarded",2500);
+    return resultsRefreshInProgress(dealId);
   });
 }
 function resultsPickType(key){

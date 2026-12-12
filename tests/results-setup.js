@@ -281,7 +281,7 @@ async function run(){
   await resultsAfterScreen1Load("4928");await flush();
   check("a reload restores the same asset and screen",A.resultsDraft&&A.resultsDraft.assetId==="a1"&&resultsUi().mode==="setup"&&savedScreen==="setup");
   check("the restored draft keeps what was entered",A.resultsDraft.setup.siteTemp==="68.5"&&A.resultsDraft.setup.standards.indexOf("s3")>=0);
-  check("screen 1 marks the row In progress",A.resultsInProgress&&A.resultsInProgress.a1===true);
+  check("screen 1 marks the row In progress",A.resultsInProgress&&A.resultsInProgressDeal==="4928"&&!!A.resultsInProgress.a1);
   // Back to list: the draft stays, the tab no longer reopens it.
   resultsBackToList();await flush();
   A.resultsDraft=null;A.resultsUi=null;

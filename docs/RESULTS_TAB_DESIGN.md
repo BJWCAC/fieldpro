@@ -113,6 +113,8 @@ Built in `src/results-setup.js`; reads the deal download only, writes nothing to
 - **Manufacturer from the last Certificate** only when that Certificate also used Manufacturer (or none); a last Certificate on customer or MPCA tolerances never supplies the manufacturer figure — the asset spec does.
 - **Output points with no previous Certificate:** when `PV_Zero` and `PV_Span` are set, three output points (zero, midpoint, span) paired with the three input points by `Description`.
 - **Start As Found** opens a placeholder (`Readings come in the next update`).
+- **In progress first (v416, Brad 2026-12-11):** To do lists rows with a draft first, most recently saved first; the rest keep their order.
+- **Resume on app start (v416, Brad 2026-12-11):** if a draft was left open on an asset, CapStone opens the Results tab on it (same screen) once the Capture and Asset draft prompts are done; a restored Capture or Asset draft, a tab already opened, or another selected deal wins. After **Back to list** nothing reopens. `__active` keeps the deal's name so this works when the deal is not in the cached deal list.
 
 ### Standard required to submit (decided 2026-12-04)
 

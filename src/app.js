@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="415";
+var FP_VERSION="416";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1715,7 +1715,7 @@ function resultsRowHtml(r,isDone){
   if(!isDone){
     // A To do row opens screen 2 for that asset (same as scanning it).
     onclick="resultsOpenTodoRow('"+esc(r.assetId||"")+"')";
-    var inProgress=!!(A.resultsInProgress&&A.resultsInProgress[r.assetId]);
+    var inProgress=!!resultsInProgressMap()[r.assetId];
     var badge=inProgress?"<span class='results-inprogress'>In progress</span>":"";
     var sub=r.downloadFailed?"<div style='color:var(--amber);font-size:11px'>Not downloaded — Refresh with signal</div>":"<div style='font-size:11px;color:var(--dim)'>"+esc(resultsLastResultLineText(r.lastResult))+"</div>";
     return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='font-weight:700'>"+esc(resultsAssetTitle(r.amd,r.name)||"—")+badge+"</div>"+sub+"</div>";
@@ -1764,6 +1764,21 @@ function resultsCheckStorageWarning(){
     if(pct>=0.8&&w)w.textContent+=" — phone storage "+Math.round(pct*100)+"% full";
   }).catch(function(){});
 }
+// In progress marks for the selected deal only: asset id → when its draft was last saved.
+function resultsInProgressMap(){
+  return(A.resultsInProgress&&A.sel&&A.resultsInProgressDeal===A.sel.id)?A.resultsInProgress:{};
+}
+// To do order: rows with a draft first, most recently saved first; the rest keep their order.
+function resultsOrderTodo(rows,inProgress){
+  inProgress=inProgress||{};
+  var ip=[],rest=[];
+  (rows||[]).forEach(function(r,i){(inProgress[r.assetId]?ip:rest).push({r:r,i:i});});
+  ip.sort(function(a,b){
+    var ta=String(inProgress[a.r.assetId]),tb=String(inProgress[b.r.assetId]);
+    return ta<tb?1:ta>tb?-1:a.i-b.i;
+  });
+  return ip.concat(rest).map(function(x){return x.r;});
+}
 function renderResultsLists(){
   var rows=resultsBuildRows(A.resultsDealAssets,A.resultsEquipment,A.resultsLast,(A.resultsDownload&&A.resultsDownload.failedIds)||{});
   var q=(el("results-search")||{value:""}).value;
@@ -1773,7 +1788,7 @@ function renderResultsLists(){
   var pc=el("results-progress-count");if(pc)pc.textContent=counts.done+" of "+counts.total+" done";
   var pf=el("results-progress-fill");if(pf)pf.style.width=(counts.total?Math.round(counts.done/counts.total*100):0)+"%";
   var pd=el("results-progress-detail");if(pd)pd.textContent=counts.linked+" results linked · "+counts.reasonOnly+" not done · "+counts.togo+" to go";
-  renderResultsRowGroup("results-todo-list","results-todo-title","results-todo-more",split.todo,"To do",false);
+  renderResultsRowGroup("results-todo-list","results-todo-title","results-todo-more",resultsOrderTodo(split.todo,resultsInProgressMap()),"To do",false);
   renderResultsRowGroup("results-done-list","results-done-title","results-done-more",split.done,"Done",true);
 }
 function closeResultsPlaceholder(){
@@ -1951,7 +1966,10 @@ function renderResultsTab(){
     if(nodeal)nodeal.style.display="flex";
     if(main)main.style.display="none";
     closeResultsPlaceholder();
-    startResultsDealPick();
+    // After a reload no deal is selected; reopen the one a Results draft was on.
+    if(typeof resultsResumeActiveDeal==="function"){
+      resultsResumeActiveDeal().then(function(resumed){if(!resumed&&!A.sel)startResultsDealPick();},function(){if(!A.sel)startResultsDealPick();});
+    }else startResultsDealPick();
     return;
   }
   if(nodeal)nodeal.style.display="none";
@@ -2592,8 +2610,13 @@ async function startCapStone(){
   if(await checkForAppUpdate())return;
   try{await initPhotoStore();}catch(e){console.log("photo store init:",e);}
   bootApp();
-  setTimeout(maybeRestoreCaptureDraft,500);
-  setTimeout(maybeRestoreAssetDraft,900);
+  // Start-up restores run in order: Capture draft, Asset draft, then the Results
+  // asset that was left open (only if neither of the others took the screen).
+  var bootRestores=new Promise(function(r){setTimeout(r,500);})
+    .then(function(){return maybeRestoreCaptureDraft();}).catch(function(){})
+    .then(function(){return new Promise(function(r){setTimeout(r,400);});})
+    .then(function(){return maybeRestoreAssetDraft();}).catch(function(){});
+  bootRestores.then(function(){if(typeof resultsResumeOnStart==="function")return resultsResumeOnStart();}).catch(function(){});
   setupPendingUploadAutoRetry();
   setupPendingAiAutoRetry();
   setupPlaudForegroundPull();
