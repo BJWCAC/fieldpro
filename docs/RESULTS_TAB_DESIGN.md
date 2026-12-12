@@ -3,7 +3,7 @@
 The **Results** tab is where a technician enters calibration results at the instrument and CapStone writes them to the existing Zoho result modules. It is not a new CRM module.
 
 ```text
-Last updated: 2026-12-04
+Last updated: 2026-12-11
 Status: Proposed — first slice is Certificates only
 Related: docs/CAPSTONE_DEVELOPMENT_RULES.md (Future tab rule), docs/WO_TAB_DESIGN.md (Model)
 Screens: https://claude.ai/artifact/DtrWFvwTLvbBQbTZPmnPsd (8 screens plus 3b, sample data)
@@ -97,6 +97,22 @@ Zoho, 2025-12-04 to 2026-12-04 (576 Certificates), top of each list:
 | Dan (Daniel Olson) | IA1002 Fluke 726 Instrument Calibrator Pressure (57) | IA1117 Fluke Pressure Calibrator w/ Pump (24) | IA1111 Reference Temp Probe Kit (10) |
 | Brad | IA1111 Reference Temp Probe Kit (30) | IA1172 Coriolis 2" Micromotion Flow Meter (20) | IA1112 Weight Set (6) |
 | Everyone | IA1111 (86) | IA1150 (59) | IA1002 (57) |
+
+### Screens 2 and 3 as built (v415, decided 2026-12-11)
+
+Built in `src/results-setup.js`; reads the deal download only, writes nothing to Zoho.
+
+- **Scan:** photo → `compressPhoto()` → `callAPI()` asks for the AMD number and the nameplate serial; an unsure value comes back empty. The AMD number (`CAC_Asset_ID`, else the leading `AMD####` of the row's asset name) is the only match; `3126` finds `AMD3126`. The serial warns on a mismatch and never picks. No signal or no API key → **Search instead**; a To do row works offline.
+- **Not on this deal:** `AMD#### isn't on this deal` · `Adding assets comes in a later update` · **Cancel**. **Add to this deal** comes later (it writes to Zoho).
+- **Done row:** keeps the placeholder, `Editing a finished result comes in a later update`. **Result 1** / **LS Drawdown** open placeholders.
+- **Your most used:** `get_standards` also returns `technicianNames` (Technician user id → full name), matched to the technician set in Settings. Brad, 2026-12-11.
+- **Customer Supplied Tolerances copied from the last Certificate:** the % is copied, but the basis and who gave it are still required (Zoho stores neither). Brad, 2026-12-11.
+- **Accuracy basis from `Model_AI_Specs`:** OF READING / rate → Reading; OF SPAN, OF FULL SCALE, OF RANGE → Span. An absolute amount or pass/fail pre-fills nothing. Brad, 2026-12-11.
+- **Picklists:** `get_results_picklists` returns `{actual, display}` for each choice, without `-None-` or unused values; the screen shows display and stores actual. `NIST` is never offered. Brad, 2026-12-11.
+- **Confirm before readings:** the accuracy % or basis read from `Model_AI_Specs` (**From asset spec — confirm**), and a division taken from `Instrument_Resolution_Increment_Amount` (**From asset record — confirm**, see Specs from the asset). Unit and points from structured asset fields need no tap.
+- **Manufacturer from the last Certificate** only when that Certificate also used Manufacturer (or none); a last Certificate on customer or MPCA tolerances never supplies the manufacturer figure — the asset spec does.
+- **Output points with no previous Certificate:** when `PV_Zero` and `PV_Span` are set, three output points (zero, midpoint, span) paired with the three input points by `Description`.
+- **Start As Found** opens a placeholder (`Readings come in the next update`).
 
 ### Standard required to submit (decided 2026-12-04)
 
@@ -312,8 +328,8 @@ New actions. COQL is not used (separate OAuth scope).
 | `get_deal_assets` | GET `Deals/{id}?fields=Assets_and_Checklist`. Returns rows with `Assets`, `Certificate`, `Report`, `LS_Drawdown_Result`, `Fullfillment_Details`. |
 | `get_equipment_batch` | Up to 100 `Equipments` ids per call (GET `Equipments?ids=`), with the fields listed under Offline download. |
 | `get_last_results` | Up to 10 `Equipments` ids per call. For each: newest record in `Certificates` (`Asset`), `Results1`, `LS_Drawdown`, `CustomModule6` (all three use `Asset_Main_Details_Lookup`) by `Date_Performed`. Returns module, id, date, and the full Certificate with `Input` and `Output` rows when that is the newest. One asset's failure is returned for that asset and does not fail the batch. |
-| `get_standards` | GET `Internal_Assets` with `Name`, `Internal_Asset_Name`, `Brand`, `Part_Number`, `Serial_Number`, `Description`, `Users`, `Use_Status`, `Calibration_Due_Date`. Also returns use counts for the Standards list: GET `Certificates` with `Standard_1`, `Standard_2`, `Standard_3`, `Technician`, `Date_Performed`, newest first in pages of 200, stopping at 365 days (about 3 pages today); returns, per standard id, the total and a count per Technician user id. |
-| `get_results_picklists` | Choices for `Tolerance_Standard_Used`, `Instrument_Type`, and the deal row's `Fullfillment_Details`, from Zoho field metadata, with `actual_value` and display value. |
+| `get_standards` | GET `Internal_Assets` with `Name`, `Internal_Asset_Name`, `Brand`, `Part_Number`, `Serial_Number`, `Description`, `Users`, `Use_Status`, `Calibration_Due_Date`. Also returns use counts for the Standards list: GET `Certificates` with `Standard_1`, `Standard_2`, `Standard_3`, `Technician`, `Date_Performed`, newest first in pages of 200, stopping at 365 days (about 3 pages today); returns, per standard id, the total and a count per Technician user id, plus `technicianNames` (user id → full name, proxy build 299). |
+| `get_results_picklists` | Choices for `Tolerance_Standard_Used`, `Instrument_Type`, and the deal row's `Fullfillment_Details`, from Zoho field metadata, each as `{actual, display}` (proxy build 299; `-None-` and unused values left out). |
 | `create_certificate` | POST `Certificates` with `Input` and `Output` rows. |
 | `update_certificate` | PUT changed fields and rows. Existing subform rows are sent with their row `id`. |
 | `get_certificate` | GET one record, including formula fields. |
@@ -356,7 +372,7 @@ The phone is the first copy. Zoho is the second. Nothing waits on the network.
 
 Storage:
 
-- Draft key **`fp_results_draft`**, keyed by deal id + asset id, several drafts at once. Add `buildResultsDraft`, `saveResultsDraftNow`, `scheduleResultsDraftSave`, `resultsDraftHasWork`; wire into `go()`, visibility, and pagehide. Document the key in the Tab draft persistence rules.
+- Drafts live in **IndexedDB**, store **`results_drafts`** in the `capstone_photos` database (v3; the upgrade only adds the store and never touches `photos` or `results_cache`), key `draft:<dealId>:<assetId>`, several drafts at once. Never localStorage: on 2026-12-11 Brad's phone had localStorage nearly full, and a draft can be the only copy of a tech's work. `__active` remembers the deal, asset and screen to reopen; `__standard_picks` counts standards picked on this phone. `buildResultsDraft`, `saveResultsDraftNow`, `scheduleResultsDraftSave`, `resultsDraftHasWork` are wired into `go()`, visibility, and pagehide. A failed draft write shows an error and keeps what is on screen; nothing else is trimmed to make room. A draft is discarded only by the tech, with a confirm.
 - The download is cached in **IndexedDB** (store `results_cache`, v412), never localStorage, which belongs to History and drafts: `deal_assets:<dealId>` the deal asset list; `assets:<dealId>` each asset's record; `last:<dealId>` each asset's last result; `standards` the reference standards; `picklists` the picklist choices. Each holds the time it was downloaded and only the fields these screens use. A failed stage or a failed save shows **Download failed** and keeps the previous copy.
 - Local storage rules apply: nothing is trimmed before a write actually fails, and reading values are the last thing given up.
 

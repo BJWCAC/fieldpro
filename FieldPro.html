@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=414"/>
+<link rel="stylesheet" href="src/styles.css?v=415"/>
 
 </head>
 <body autocomplete="off">
@@ -577,10 +577,12 @@
   <details class="help-box" data-help-id="results-tab">
     <summary>Help: Results</summary>
     <div class="help-box-body">
-      <p>The Results tab is where a technician enters calibration results at the instrument and CapStone writes them to the existing Zoho result modules. This first slice is read-only: it shows the active deal's assets, what is done, and what is left. Full spec: docs/RESULTS_TAB_DESIGN.md.</p>
+      <p>The Results tab is where a technician enters calibration results at the instrument and CapStone writes them to the existing Zoho result modules. So far it shows the active deal's assets and what is left, finds an asset by its label, and sets up a Certificate. Nothing is written to Zoho yet: everything you enter is saved on this phone. Full spec: docs/RESULTS_TAB_DESIGN.md.</p>
       <ul>
         <li>Confirm or change the active deal, then let the deal download — or tap <strong>Refresh from Zoho</strong>.</li>
-        <li>Scan a label, search, or tap a <strong>To do</strong> row to start that asset. Result entry comes in a later update.</li>
+        <li>Scan the AMD label (and nameplate), search, or tap a <strong>To do</strong> row to start that asset. The AMD number picks the asset; the serial is only checked.</li>
+        <li>Pick the result type, then set up the Certificate: Instrument Type, Tolerance Standard, specs, standards used, site temperature and humidity. A value marked <strong>From asset spec — confirm</strong> needs a tap before readings.</li>
+        <li>Every change is saved on this phone at once. Leaving the tab or closing the app reopens the same asset; its row shows <strong>In progress</strong>. Readings come in the next update.</li>
         <li>A <strong>Done</strong> row shows the linked result, or the reason it wasn't done.</li>
         <li>Once the deal is downloaded, the list, counts, and search all work with no signal.</li>
       </ul>
@@ -592,6 +594,7 @@
       <li>Confirm or change the active deal.</li>
       <li>Let the deal download automatically, or tap Refresh from Zoho.</li>
       <li>Scan a label, search, or tap a To do row to start that asset.</li>
+      <li>Pick the result type and set up the Certificate — saved on this phone as you go.</li>
       <li>Done rows show the linked result or the reason it wasn't done.</li>
     </ol>
   </div>
@@ -628,10 +631,13 @@
     <div class="card">
       <div class="stitle" id="results-ph-title"></div>
       <div id="results-ph-body" style="font-size:12px;color:var(--dim);line-height:1.6;margin:8px 0"></div>
-      <div style="font-size:12px;color:var(--amber);margin-bottom:10px">Result entry comes in the next update.</div>
+      <div id="results-ph-note" style="font-size:12px;color:var(--amber);margin-bottom:10px">Result entry comes in the next update.</div>
       <button type="button" class="bg bsm" onclick="closeResultsPlaceholder()">Back</button>
     </div>
   </div>
+  <!-- Screens 2 (scan / result type) and 3 (Certificate setup), drawn by src/results-setup.js -->
+  <input id="results-scan-input" type="file" accept="image/*" capture="environment" style="display:none" onchange="resultsScanPhotoSelected(this)"/>
+  <div id="results-flow" style="display:none"></div>
 </div>
 
 <!-- REPORT -->
@@ -1246,8 +1252,9 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=414"></script>
-<script src="src/app.js?v=414"></script>
+<script src="src/accounts-map.js?v=415"></script>
+<script src="src/app.js?v=415"></script>
+<script src="src/results-setup.js?v=415"></script>
 
 </body>
 </html>

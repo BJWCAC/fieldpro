@@ -1,6 +1,6 @@
 const https = require("https");
 const crypto = require("crypto");
-var PROXY_BUILD = "298";
+var PROXY_BUILD = "299";
 
 // Warm-instance cache — Zoho access tokens never leave this function.
 var cachedZohoToken = null;
@@ -400,6 +400,30 @@ exports.handler = async function(event) {
         }
       } catch (e) {}
       return vals;
+    }
+
+    // Results tab picklists: each choice as { actual, display } so the phone
+    // shows Zoho's label and saves Zoho's actual_value. "-None-" and options
+    // Zoho marks unused are left out.
+    function picklistOptionsFromFieldsBody(fieldsBody, fieldApi) {
+      var out = [], seen = {};
+      try {
+        var fields = fieldsArrayFromBody(fieldsBody);
+        for (var fi = 0; fi < fields.length; fi++) {
+          var f = fields[fi];
+          if (f.api_name !== fieldApi) continue;
+          (f.pick_list_values || []).forEach(function(opt) {
+            if (!opt) return;
+            var actual = String(opt.actual_value || opt.display_value || "").trim();
+            var display = String(opt.display_value || opt.actual_value || "").trim();
+            if (!actual || actual === "-None-" || seen[actual]) return;
+            if (String(opt.type || "").toLowerCase() === "unused") return;
+            seen[actual] = true;
+            out.push({ actual: actual, display: display || actual });
+          });
+        }
+      } catch (e) {}
+      return out;
     }
 
     async function loadSubformOutputTypePicklistValues(token) {
@@ -1541,6 +1565,9 @@ exports.handler = async function(event) {
         standardsPage++;
       }
       var standardUseCounts = {};
+      // Technician user id -> full name, so the phone can match the tech set in
+      // CapStone's Settings (names only) to the counts (keyed by user id).
+      var standardTechNames = {};
       var certUsePage = 1;
       var certUseCutoff = Date.now() - 365 * 24 * 60 * 60 * 1000;
       while (certUsePage <= 3) {
@@ -1562,6 +1589,7 @@ exports.handler = async function(event) {
           [rec.Standard_1, rec.Standard_2, rec.Standard_3].forEach(function (std) {
             if (!std || !std.id) return;
             var techId = (rec.Technician && rec.Technician.id) || "unknown";
+            if (rec.Technician && rec.Technician.id && rec.Technician.name) standardTechNames[rec.Technician.id] = String(rec.Technician.name);
             if (!standardUseCounts[std.id]) standardUseCounts[std.id] = { total: 0, byTechnician: {} };
             standardUseCounts[std.id].total++;
             standardUseCounts[std.id].byTechnician[techId] = (standardUseCounts[std.id].byTechnician[techId] || 0) + 1;
@@ -1570,7 +1598,7 @@ exports.handler = async function(event) {
         if (certUseStop || !certUseParsed.info || !certUseParsed.info.more_records) break;
         certUsePage++;
       }
-      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: { standards: standardsRows, useCounts: standardUseCounts } }) };
+      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: { standards: standardsRows, useCounts: standardUseCounts, technicianNames: standardTechNames } }) };
     }
 
     if (data.action === "get_results_picklists") {
@@ -1584,8 +1612,8 @@ exports.handler = async function(event) {
       if (certFieldsResult.status >= 200 && certFieldsResult.status < 300) {
         try {
           var certFieldsBody = JSON.parse(certFieldsResult.body);
-          toleranceStandardValues = picklistValuesFromFieldsBody(certFieldsBody, "Tolerance_Standard_Used");
-          instrumentTypeValues = picklistValuesFromFieldsBody(certFieldsBody, "Instrument_Type");
+          toleranceStandardValues = picklistOptionsFromFieldsBody(certFieldsBody, "Tolerance_Standard_Used");
+          instrumentTypeValues = picklistOptionsFromFieldsBody(certFieldsBody, "Instrument_Type");
         } catch (cfe) {}
       }
       var dealFieldsResult = await req({
@@ -1606,7 +1634,7 @@ exports.handler = async function(event) {
             headers: { "Authorization": "Zoho-oauthtoken " + token }
           });
           if (checklistFieldsResult.status >= 200 && checklistFieldsResult.status < 300) {
-            fulfillmentValues = picklistValuesFromFieldsBody(JSON.parse(checklistFieldsResult.body), "Fullfillment_Details");
+            fulfillmentValues = picklistOptionsFromFieldsBody(JSON.parse(checklistFieldsResult.body), "Fullfillment_Details");
           }
         } catch (dfe) {}
       }

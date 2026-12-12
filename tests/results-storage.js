@@ -39,6 +39,7 @@ var navigator={onLine:true};
 
 var FP_IDB_STORE="photos";
 var FP_IDB_RESULTS_STORE="results_cache";
+var FP_IDB_DRAFTS_STORE="results_drafts";
 eval(between("function fpIdbUpgrade(","\nfunction fpIdbOpen("));
 eval(between("function fpIdbResultsPutMany(","// Persist the current capture's video blob"));
 eval(between("var RESULTS_FLAGS=","function startResultsDealPick("));
@@ -72,14 +73,14 @@ var fakeDb={
 function fpIdbOpen(){return Promise.resolve(fakeDb);}
 
 // ==== 2. IndexedDB, not localStorage ====
-check("IndexedDB version is bumped so the new store is created",/var FP_IDB_VERSION=2;/.test(src));
+check("IndexedDB version is bumped so the new stores are created (v3 adds results_drafts)",/var FP_IDB_VERSION=3;/.test(src));
 check("the results store name is results_cache",/var FP_IDB_RESULTS_STORE="results_cache";/.test(src));
 (function(){
   // Existing v1 database: photo store present.
   var created=[],deleted=[];
   var v1={objectStoreNames:{contains:function(n){return n==="photos";}},createObjectStore:function(n,o){created.push(n+":"+o.keyPath);},deleteObjectStore:function(n){deleted.push(n);}};
   fpIdbUpgrade(v1);
-  check("upgrade from v1 creates only the results store",created.length===1&&created[0]==="results_cache:key",JSON.stringify(created));
+  check("upgrade from v1 creates only the results stores",created.join()==="results_cache:key,results_drafts:key",JSON.stringify(created));
   check("upgrade never deletes a store",deleted.length===0,JSON.stringify(deleted));
   // Fresh install: both stores created, photo store keeps keyPath id.
   created=[];
@@ -150,7 +151,11 @@ check("the results store name is results_cache",/var FP_IDB_RESULTS_STORE="resul
   check("standards are much smaller than the Zoho records",JSON.stringify(std).length<JSON.stringify(stdRows).length/2,JSON.stringify(std).length+" vs "+JSON.stringify(stdRows).length);
 
   var pk=resultsSlimPicklists({toleranceStandardUsed:["Manufacturer","MPCA",{x:1}],instrumentType:["Flow"],fullfillmentDetails:["Access denied"],extra:["junk"]});
-  check("picklists keep only the three lists of strings",JSON.stringify(pk)===JSON.stringify({toleranceStandardUsed:["Manufacturer","MPCA"],instrumentType:["Flow"],fullfillmentDetails:["Access denied"]}));
+  check("picklists keep only the three lists (old string shape becomes actual = display)",JSON.stringify(pk)===JSON.stringify({toleranceStandardUsed:[{actual:"Manufacturer",display:"Manufacturer"},{actual:"MPCA",display:"MPCA"}],instrumentType:[{actual:"Flow",display:"Flow"}],fullfillmentDetails:[{actual:"Access denied",display:"Access denied"}]}),JSON.stringify(pk));
+  var pk2=resultsSlimPicklists({instrumentType:[{actual:"Scale / Balance",display:"Scale or Balance",id:"9",type:"used"},{actual:"",display:"x"},"Flow"]});
+  check("picklists keep actual and display only (v415)",JSON.stringify(pk2.instrumentType)===JSON.stringify([{actual:"Scale / Balance",display:"Scale or Balance"},{actual:"Flow",display:"Flow"}]),JSON.stringify(pk2.instrumentType));
+  var stdNames=resultsSlimStandards({standards:[],useCounts:{},technicianNames:{u1:"Greg Freie",u2:{bad:1}}});
+  check("standards keep technician names for Your most used (v415)",JSON.stringify(stdNames.technicianNames)===JSON.stringify({u1:"Greg Freie"}));
 })();
 
 // ==== 5. A failed stage never reads "Deal downloaded" and keeps the previous copy ====

@@ -5,7 +5,7 @@
 CapStone is a **static, dependency-free web app** plus optional Netlify serverless functions. There is no `package.json`, no build step, and no `node_modules` — Node.js (for `node --check`) and Python 3 are pre-installed, so the update script intentionally does nothing meaningful.
 
 ### Architecture
-- Frontend entry point: `FieldPro.html` (root). It loads `src/styles.css`, `src/accounts-map.js`, and `src/app.js` (~425 KB, the bulk of the app) via **relative** paths, so it must be served from the repository root, not a subdirectory.
+- Frontend entry point: `FieldPro.html` (root). It loads `src/styles.css`, `src/accounts-map.js`, `src/app.js` (~425 KB, the bulk of the app), and `src/results-setup.js` (Results tab screens 2–3) via **relative** paths, so it must be served from the repository root, not a subdirectory.
 - Frontend uses CDN for jsPDF + Google Fonts (needs internet).
 - Backend: `netlify/functions/*.js` are Zoho CRM / WorkDrive / AssemblyAI / Plaud proxies. They use only Node built-ins (`https`), so there are still no installable deps.
 
@@ -39,6 +39,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 - `node tests/wo-tab.js` (plain Node script; required for any change to WO Host matching, Meeting Status filtering, start-of-day sort, or the meeting field form / Zoho update payload)
 - `node tests/asset-duplicate-serial.js` (plain Node script; required for any change to how an asset save decides between creating and updating a Zoho record)
 - `node tests/results-tab.js` (plain Node script; required for any change to Results tab done counts, last-result selection, search, or offline line states)
+- `node tests/results-setup.js` (plain Node script; required for any change to Results screens 2–3: AMD/serial matching, result type pre-select, copy-forward, tolerance source, spec confirmations, standards order, or Results drafts in IndexedDB)
 - `node tests/pending-sync.js` (plain Node script; required for any change to Pending Sync / Pending AI retry, the IndexedDB read a retry depends on, Needs attention, or the retry lock)
 - `node tests/results-storage.js` (plain Node script; required for any change to where or how the Results download is stored — IndexedDB `results_cache`, field slimming, failed-stage handling, boot cleanup of `fp_results_*`)
 - `git diff --check`

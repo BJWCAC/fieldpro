@@ -411,8 +411,8 @@ var REPORT_COPY_CUSTOM_KEY="custom";
 var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
-var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="414";
+var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
+var FP_VERSION="415";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -632,10 +632,13 @@ var FP_VERSION_CHECK_URL="https://raw.githubusercontent.com/BJWCAC/fieldpro/main
 // metadata. Falls back to inline storage when IndexedDB is unavailable.
 var FP_IDB_NAME="capstone_photos";
 var FP_IDB_STORE="photos";
-// v2 adds the Results download cache store. The upgrade only ever creates a
-// missing store; it never deletes or changes the photo store.
+// v2 adds the Results download cache store; v3 adds the Results drafts store
+// (a draft can be the only copy of a tech's work, so it never lives in
+// localStorage). The upgrade only ever creates a missing store; it never
+// deletes or changes the photo or results_cache stores.
 var FP_IDB_RESULTS_STORE="results_cache";
-var FP_IDB_VERSION=2;
+var FP_IDB_DRAFTS_STORE="results_drafts";
+var FP_IDB_VERSION=3;
 var FP_PHOTO_MIN_LEN=100; // shortest plausible photo data URL
 var _fpIdbPromise=null;
 var fpIdbPersistedIds=(typeof Set!=="undefined")?new Set():null;
@@ -646,6 +649,7 @@ function fpIdbUpgrade(db){
   if(!db)return;
   if(!db.objectStoreNames.contains(FP_IDB_STORE))db.createObjectStore(FP_IDB_STORE,{keyPath:"id"});
   if(!db.objectStoreNames.contains(FP_IDB_RESULTS_STORE))db.createObjectStore(FP_IDB_RESULTS_STORE,{keyPath:"key"});
+  if(!db.objectStoreNames.contains(FP_IDB_DRAFTS_STORE))db.createObjectStore(FP_IDB_DRAFTS_STORE,{keyPath:"key"});
 }
 function fpIdbOpen(){
   if(_fpIdbPromise)return _fpIdbPromise;
@@ -1370,6 +1374,7 @@ function go(n){
   if(typeof saveAssetDraftNow==="function"&&typeof assetDraftHasWork==="function"&&assetDraftHasWork())saveAssetDraftNow();
   if(typeof saveCaptureDraftNow==="function"&&typeof captureDraftHasWork==="function"&&captureDraftHasWork())saveCaptureDraftNow();
   if(typeof saveWoDraftNow==="function"&&typeof woFormHasWork==="function"&&woFormHasWork())saveWoDraftNow();
+  if(typeof saveResultsDraftNow==="function"&&typeof resultsDraftHasWork==="function"&&resultsDraftHasWork())saveResultsDraftNow();
   if(n==="ia")A.assetModule="internal";
   else if(n==="assets")A.assetModule="equipments";
   ["deals","wo","capture","assets","ia","results","inbox","report","history","map","settings"].forEach(function(x){
@@ -1606,12 +1611,23 @@ function resultsSlimStandards(data){
     Object.keys(c.byTechnician||{}).forEach(function(t){by[t]=Number(c.byTechnician[t])||0;});
     counts[id]={total:Number(c.total)||0,byTechnician:by};
   });
-  return{standards:resultsPickRows(data.standards,RESULTS_STANDARD_FIELDS),useCounts:counts};
+  var names={};
+  Object.keys(data.technicianNames||{}).forEach(function(id){var n=data.technicianNames[id];if(typeof n==="string"&&n)names[id]=n;});
+  return{standards:resultsPickRows(data.standards,RESULTS_STANDARD_FIELDS),useCounts:counts,technicianNames:names};
 }
 function resultsSlimPicklists(data){
   data=data||{};
   var out={};
-  RESULTS_PICKLIST_KEYS.forEach(function(k){out[k]=Array.isArray(data[k])?data[k].filter(function(v){return typeof v==="string"&&v;}):[];});
+  // Each choice as {actual, display}: the screen shows display, Zoho gets
+  // actual. A plain string (proxy build 298 or older) is both.
+  RESULTS_PICKLIST_KEYS.forEach(function(k){
+    var seen={};
+    out[k]=(Array.isArray(data[k])?data[k]:[]).map(function(v){
+      if(typeof v==="string")return v?{actual:v,display:v}:null;
+      if(v&&typeof v==="object"&&typeof v.actual==="string"&&v.actual)return{actual:v.actual,display:(typeof v.display==="string"&&v.display)||v.actual};
+      return null;
+    }).filter(function(o){if(!o||seen[o.actual])return false;seen[o.actual]=true;return true;});
+  });
   return out;
 }
 // The old localStorage copies are only a cache: remove them at boot so they
@@ -1697,8 +1713,12 @@ function showAllResultsDone(){resultsShowAllState().done=true;renderResultsLists
 function resultsRowHtml(r,isDone){
   var onclick="openResultsPlaceholder('"+esc(r.assetId||"")+"')";
   if(!isDone){
+    // A To do row opens screen 2 for that asset (same as scanning it).
+    onclick="resultsOpenTodoRow('"+esc(r.assetId||"")+"')";
+    var inProgress=!!(A.resultsInProgress&&A.resultsInProgress[r.assetId]);
+    var badge=inProgress?"<span class='results-inprogress'>In progress</span>":"";
     var sub=r.downloadFailed?"<div style='color:var(--amber);font-size:11px'>Not downloaded — Refresh with signal</div>":"<div style='font-size:11px;color:var(--dim)'>"+esc(resultsLastResultLineText(r.lastResult))+"</div>";
-    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='font-weight:700'>"+esc(resultsAssetTitle(r.amd,r.name)||"—")+"</div>"+sub+"</div>";
+    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='font-weight:700'>"+esc(resultsAssetTitle(r.amd,r.name)||"—")+badge+"</div>"+sub+"</div>";
   }
   if(r.state.kind==="result"){
     return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='color:var(--green);font-weight:700'>&#10003; "+esc(r.state.name||"")+" · "+esc(r.state.label||"")+"</div><div style='font-size:11px;color:var(--dim)'>"+esc(resultsAssetTitle(r.amd,r.name))+"</div></div>";
@@ -1757,9 +1777,10 @@ function renderResultsLists(){
   renderResultsRowGroup("results-done-list","results-done-title","results-done-more",split.done,"Done",true);
 }
 function closeResultsPlaceholder(){
-  var main=el("results-main"),ph=el("results-placeholder");
+  var main=el("results-main"),ph=el("results-placeholder"),flow=el("results-flow");
   if(main)main.style.display="";
   if(ph)ph.style.display="none";
+  if(flow)flow.style.display="none";
 }
 function openResultsPlaceholder(assetId){
   var rows=resultsBuildRows(A.resultsDealAssets,A.resultsEquipment,A.resultsLast,(A.resultsDownload&&A.resultsDownload.failedIds)||{});
@@ -1768,6 +1789,7 @@ function openResultsPlaceholder(assetId){
   if(main)main.style.display="none";
   if(ph)ph.style.display="";
   var t=el("results-ph-title");if(t)t.textContent=row?(resultsAssetTitle(row.amd,row.name)||"Asset"):"Asset";
+  var note=el("results-ph-note");if(note)note.textContent="Editing a finished result comes in a later update";
   var b=el("results-ph-body");
   if(b){
     if(row&&row.state.kind==="result")b.innerHTML="Linked result: "+esc(row.state.name||"")+" · "+esc(row.state.label||"");
@@ -1776,11 +1798,8 @@ function openResultsPlaceholder(assetId){
   }
 }
 function scanResultsAsset(){
-  var main=el("results-main"),ph=el("results-placeholder");
-  if(main)main.style.display="none";
-  if(ph)ph.style.display="";
-  var t=el("results-ph-title");if(t)t.textContent="Scan label or nameplate";
-  var b=el("results-ph-body");if(b)b.textContent="Camera and AI read come in the next update. Use search or tap a To do row for now.";
+  // Screen 2: src/results-setup.js
+  if(typeof resultsStartScan==="function")resultsStartScan();
 }
 async function refreshResultsDealAssetsOnly(){
   if(!A.sel)return;
@@ -1951,12 +1970,15 @@ function renderResultsTab(){
       if(!loaded||!A.sel||A.sel.id!==dealId)return;
       renderResultsOfflineLine();
       renderResultsLists();
+      // Drafts: mark In progress rows and reopen the asset/screen the tech was on.
+      if(typeof resultsAfterScreen1Load==="function")resultsAfterScreen1Load(dealId);
       maybeDownloadResultsDeal();
     });
     return;
   }
   renderResultsOfflineLine();
   renderResultsLists();
+  if(typeof resultsAfterScreen1Load==="function")resultsAfterScreen1Load(A.sel.id);
   maybeDownloadResultsDeal();
 }
 function bindHelpBoxes(){
@@ -2583,8 +2605,10 @@ async function startCapStone(){
       if(typeof captureDraftHasWork==="function"&&captureDraftHasWork())saveCaptureWorkLocally({silent:true});
       if(typeof assetDraftHasWork==="function"&&assetDraftHasWork())saveAssetDraftNow();
       if(typeof woFormHasWork==="function"&&woFormHasWork())saveWoDraftNow();
+      if(typeof resultsDraftHasWork==="function"&&resultsDraftHasWork())saveResultsDraftNow();
     });
     window.addEventListener("pagehide",function(){
+      if(typeof resultsDraftHasWork==="function"&&resultsDraftHasWork())saveResultsDraftNow();
       if(typeof captureDraftHasWork==="function"&&captureDraftHasWork())saveCaptureDraftNow();
       if(typeof assetDraftHasWork==="function"&&assetDraftHasWork())saveAssetDraftNow();
       if(typeof woFormHasWork==="function"&&woFormHasWork())saveWoDraftNow();
