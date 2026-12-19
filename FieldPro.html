@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=416"/>
+<link rel="stylesheet" href="src/styles.css?v=417"/>
 
 </head>
 <body autocomplete="off">
@@ -176,6 +176,10 @@
   <div id="no-deal-bar" class="no-deal-bar"><span>No deal linked</span><button class="bg bsm" onclick="go('deals')">PICK DEAL</button></div>
   <div id="capture-draft-status" style="display:none;background:#fff;border:1px solid #b2ddd6;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px;color:#2d6b60"></div>
   <div id="capture-mode-status" class="capture-mode-status"></div>
+  <div class="card" style="margin-bottom:10px;display:flex;align-items:center;gap:10px;justify-content:space-between">
+    <div style="font-size:12px;color:#2d6b60">Started in Field Notes? Load that note here and keep going.</div>
+    <label class="bw bsm" style="cursor:pointer;white-space:nowrap">FROM FIELD NOTES<input type="file" accept=".json,application/json" style="display:none" onchange="importFieldNotesFile(this)"></label>
+  </div>
   <div class="workflow-card">
     <div class="stitle">Capture Workflow</div>
     <ol>
@@ -1252,9 +1256,9 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=416"></script>
-<script src="src/app.js?v=416"></script>
-<script src="src/results-setup.js?v=416"></script>
+<script src="src/accounts-map.js?v=417"></script>
+<script src="src/app.js?v=417"></script>
+<script src="src/results-setup.js?v=417"></script>
 
 </body>
 </html>

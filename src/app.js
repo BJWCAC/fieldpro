@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="416";
+var FP_VERSION="417";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -3015,6 +3015,40 @@ async function restoreCaptureDraft(d){
   if(d.sections)SEC_IDS.forEach(function(id){var e=el(id);if(e)e.value=d.sections[id]||"";});
   restorePartsFromRecord(d);
   updateDealUI();updateLocationUI();renderPhotoCards();checkGen();scheduleCaptureDraftSave();if(A.report)renderReport();badge("tb-photos",A.photos.length||"");
+}
+// FIELD NOTES HAND-OFF — Field Notes (the quick-notes app) saves a note as a
+// .json file ("field-notes-capture"); this turns it into a capture draft so the
+// technician can keep building on it here. Nothing new reaches the report: text
+// goes to Voice Notes, nameplate Parts to section 2, and photo notes to the
+// existing desc / aiDesc / synthesis fields, so the Customer Copy filter applies.
+function fieldNotesCaptureToDraft(f,deals){
+  if(!f||f.format!=="field-notes-capture")throw new Error("That file is not a Field Notes note");
+  var did=f.deal&&f.deal.id?String(f.deal.id):"",deal=null;
+  if(did){
+    deal=(deals||[]).filter(function(d){return d&&String(d.id)===did;})[0]||null;
+    if(!deal)deal={id:did,Deal_Name:String(f.deal.Deal_Name||""),Account_Name:String(f.deal.Account_Name||""),Job_ID:String(f.deal.Job_ID||"")};
+  }
+  var secs=Array.isArray(f.sections)?f.sections:[];
+  var notes=[];if(f.title)notes.push(String(f.title));
+  secs.forEach(function(x){var b=String(x&&x.body||"").trim();if(!b||x.internal)return;notes.push((x.name&&x.name!=="My notes"?x.name+":\n":"")+b);});
+  var sections={};SEC_IDS.forEach(function(id){sections[id]="";});
+  sections.sec2=secs.filter(function(x){return x&&x.internal;}).map(function(x){return String(x.body||"").trim();}).filter(Boolean).join("\n");
+  var t=Date.now();
+  var photos=(Array.isArray(f.photos)?f.photos:[]).filter(function(p){return p&&typeof p.dataUrl==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(p.dataUrl);}).map(function(p,i){
+    return{id:"fn"+t+"_"+i,display:p.dataUrl,label:String(p.label||""),desc:String(p.mine||""),aiDesc:String(p.ai||""),synthesis:String(p.combined||""),syncStatus:"not_synced",syncMessage:"",time:new Date().toLocaleTimeString(),w:+p.w||0,h:+p.h||0,phoneSource:"field-notes",savedToPhone:false,phoneFileName:""};
+  });
+  return{version:1,savedAt:new Date().toISOString(),dealId:deal&&deal.id||null,deal:deal,location:null,photos:photos,reportPhotos:[],videos:[],videoTranscript:"",report:"",voiceNotes:notes.join("\n\n"),sections:sections,parts:[],partsMeta:null,currentHistoryId:null};
+}
+async function importFieldNotesFile(input){
+  var file=input&&input.files&&input.files[0];if(input)input.value="";if(!file)return;
+  var f=null;try{f=JSON.parse(await file.text());}catch(e){showToast("That file could not be read",4000);return;}
+  var d=null;try{d=fieldNotesCaptureToDraft(f,A.deals||[]);}catch(e){showToast(e.message,5000);return;}
+  if(captureDraftHasWork()){
+    if(!confirm("Start a new capture from this Field Notes note? Your current capture is saved to History first."))return;
+    saveCaptureWorkLocally({silent:true});
+  }
+  clearCapture();await restoreCaptureDraft(d);A.draftRestored=true;saveCaptureDraftNow();go("capture");
+  showToast("Field Notes note loaded"+(d.photos.length?" with "+d.photos.length+" photo"+(d.photos.length>1?"s":""):"")+". Add to it, then Generate AI Report.",5000);
 }
 function captureDraftSummary(d,label){
   var sections=d&&d.sections?Object.keys(d.sections).filter(function(k){return String(d.sections[k]||"").trim();}).length:0;
