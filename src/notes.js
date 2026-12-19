@@ -143,7 +143,7 @@ async function notesDrawPhotos(n){
 }
 function notesReadFile(f){return new Promise(function(r){var fr=new FileReader();fr.onload=function(){r(fr.result);};fr.onerror=function(){r(null);};fr.readAsDataURL(f);});}
 async function notesShrink(dataUrl){
-  var b64=await compressPhoto(dataUrl,1600,0.82);if(!b64)return dataUrl;
+  var b64=await compressPhoto(dataUrl,1280,0.72);if(!b64)return dataUrl;
   return /^data:/.test(b64)?b64:"data:image/jpeg;base64,"+b64;
 }
 async function notesAddPhotos(input,nameplate){
