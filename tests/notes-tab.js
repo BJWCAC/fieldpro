@@ -43,5 +43,18 @@ ok(ctx.notesSections("Summarize:\nx").every(function(x){return x.name!=="My note
   ok(inbox[0].noteId===made[0].id&&ctx.N.view==="notes","recording remembers its note");
   vm.runInContext("notesFromInbox('i1')",ctx);
   ok(ctx.notesLoad().filter(function(x){return x.fromInbox==="i1";}).length===1,"second tap opens the same note");
+  // PDF / Email / Cliq: a customer copy never carries Parts (internal) or internal photos, even if ticked.
+  ctx.A={deals:[{id:"9",Deal_Name:"Pump job - 12",Account_Name:"Acme"}]};
+  store["fp_notes"]=JSON.stringify([{id:"s1",title:"T",dealId:"9",dealName:"Pump job - 12",account:"Acme",text:"Pump ok\n\n\nParts (internal):\n- S/N 99",photos:[{id:"pa",desc:"a"},{id:"pb",internal:true}]}]);
+  ctx.N.cur="s1";
+  vm.runInContext("NS.copy='customer';NS.secs={0:true,1:true};NS.order=['pb','pa'];NS.on={pa:true,pb:true};",ctx);
+  var pk=vm.runInContext("notesSharePick()",ctx);
+  ok(pk.subject==="Pump job - 12","subject is the deal name");
+  ok(!/S\/N 99|Parts/.test(pk.text)&&/Pump ok/.test(pk.text),"customer copy leaves out Parts: "+JSON.stringify(pk.text));
+  ok(pk.photos.length===1&&pk.photos[0].id==="pa","customer copy leaves out internal photos");
+  vm.runInContext("NS.copy='internal';",ctx);pk=vm.runInContext("notesSharePick()",ctx);
+  ok(/S\/N 99/.test(pk.text)&&pk.photos.map(function(p){return p.id;}).join()==="pb,pa","internal copy keeps everything, in the picked order");
+  var rs=ctx.notesReportSections("Intro line\n## Summary\nAll good\n\n## Recommendations\n- Replace rings\n## Empty\n");
+  ok(rs.map(function(x){return x.name;}).join("|")==="Report|Summary|Recommendations","report split into its headings, empty ones dropped");
   console.log(pass+" passed, "+fail+" failed");process.exit(fail?1:0);
 })();
