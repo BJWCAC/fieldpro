@@ -42,6 +42,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 - `node tests/results-setup.js` (plain Node script; required for any change to Results screens 2–3: AMD/serial matching, result type pre-select, copy-forward, tolerance source, spec confirmations, standards order, or Results drafts in IndexedDB)
 - `node tests/results-inprogress.js` (plain Node script; required for any change to the Results **In progress** marks, To do order, Back / discard, or resuming a Results draft on reload or app start)
 - `node tests/pending-sync.js` (plain Node script; required for any change to Pending Sync / Pending AI retry, the IndexedDB read a retry depends on, Needs attention, or the retry lock)
+- `node tests/notes-tab.js` (plain Node script; required for any change to the Notes tab's section parsing, Claude-result sections, Parts (internal) handling, or the note-to-capture file — `src/notes.js`)
 - `node tests/field-notes-import.js` (plain Node script; required for any change to the Field Notes hand-off — `fieldNotesCaptureToDraft()` / `importFieldNotesFile()`)
 - `node tests/results-storage.js` (plain Node script; required for any change to where or how the Results download is stored — IndexedDB `results_cache`, field slimming, failed-stage handling, boot cleanup of `fp_results_*`)
 - `git diff --check`

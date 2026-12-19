@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=417"/>
+<link rel="stylesheet" href="src/styles.css?v=418"/>
 
 </head>
 <body autocomplete="off">
@@ -45,6 +45,7 @@
   <div class="tab on" id="t-deals" onclick="go('deals')">Deals <span class="tbadge" id="tb-deals" style="display:none"></span></div>
   <div class="tab" id="t-wo" onclick="go('wo')">WO <span class="tbadge" id="tb-wo" style="display:none"></span></div>
   <div class="tab" id="t-map" onclick="go('map')">Map</div>
+  <div class="tab" id="t-notes" onclick="go('notes')">Notes</div>
   <div class="tab" id="t-capture" onclick="go('capture')">Capture <span class="tbadge" id="tb-photos" style="display:none"></span></div>
   <div class="tab" id="t-assets" onclick="go('assets')">Assets</div>
   <div class="tab" id="t-results" onclick="go('results')">Results</div>
@@ -717,6 +718,9 @@
 </div>
 
 <!-- INBOX -->
+<div class="pane" id="p-notes">
+  <div id="notes-body"></div>
+</div>
 <div class="pane" id="p-inbox">
   <details class="help-box" data-help-id="inbox-tab">
     <summary>Help: Inbox</summary>
@@ -1256,9 +1260,10 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=417"></script>
-<script src="src/app.js?v=417"></script>
-<script src="src/results-setup.js?v=417"></script>
+<script src="src/accounts-map.js?v=418"></script>
+<script src="src/app.js?v=418"></script>
+<script src="src/results-setup.js?v=418"></script>
+<script src="src/notes.js?v=418"></script>
 
 </body>
 </html>
