@@ -138,6 +138,7 @@ function renderNoteEditor(){
     "<label class='bg bsm' style='cursor:pointer'>NAMEPLATE &#8594; PARTS<input type='file' accept='image/*' capture='environment' style='display:none' onchange='notesAddPhotos(this,true)'></label>"+
     "</div><div style='font-size:11px;color:var(--dim);margin-top:6px'>Tap a photo for its notes. Press and hold a photo or a section title to share it.</div></div>";
   h+="<button class='bp-lg' onclick='notesStartCapture()' style='margin-bottom:8px'>START CAPTURE FROM THIS NOTE</button>"+
+    "<button class='bg-lg' onclick='notesSharePop()' style='margin-bottom:8px'>PDF / EMAIL / CLIQ</button>"+
     "<button class='bg-lg' onclick='notesSaveToDeal()' style='margin-bottom:8px'>SAVE NOTE TO ZOHO DEAL</button>"+
     "<button class='bg bsm' onclick='notesDelete()' style='color:var(--red)'>DELETE NOTE</button>";
   box.innerHTML=h;
@@ -285,7 +286,7 @@ function notesMenu(it){
   };
 }
 async function notesShare(o){
-  var data={text:o.text||""};
+  var data={text:o.text||""};if(o.title)data.title=o.title;
   if(o.files&&o.files.length&&navigator.canShare&&navigator.canShare({files:o.files}))data.files=o.files;
   if(navigator.share){try{await navigator.share(data);return;}catch(e){if(e&&e.name==="AbortError")return;}}
   try{await navigator.clipboard.writeText(o.text||"");showToast("Sharing isn't available here — text copied",4000);}catch(e){showToast("Sharing isn't available here",3000);}
@@ -453,3 +454,97 @@ function capPhotoMenu(pid){
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",onReady);else onReady();
 })();
+
+// ---- PDF / Email / Cliq: pick sections and photos, put them in order, then send ----
+// Customer copy leaves out Parts (internal) and internal photos, and runs through the same
+// customer-copy filter as CapStone's reports (buildPDF / customerSafeText).
+var NS={copy:"customer",secs:{},order:[],on:{}};
+function notesDealObj(n){
+  var d=(n.dealId&&(A.deals||[]).filter(function(x){return String(x.id)===String(n.dealId);})[0])||null;
+  return d||(n.dealId?{id:n.dealId,Deal_Name:n.dealName||"",Account_Name:n.account||""}:null);
+}
+function notesSharePop(){
+  var n=notesCurrent();if(!n)return;
+  var secs=notesSections(n.text).filter(function(x){return x.body;});
+  NS.secs={};secs.forEach(function(x,i){NS.secs[i]=!x.internal;});
+  NS.order=(n.photos||[]).map(function(p){return p.id;});NS.on={};(n.photos||[]).forEach(function(p){NS.on[p.id]=!p.internal;});
+  notesShareRender();
+}
+function notesShareRender(){
+  var n=notesCurrent();if(!n)return;var cust=NS.copy==="customer";
+  var secs=notesSections(n.text).filter(function(x){return x.body;});
+  var byId={};(n.photos||[]).forEach(function(p,i){byId[p.id]={p:p,k:i+1};});
+  var h="<div style='font-family:Barlow Condensed,sans-serif;font-size:18px;font-weight:800;margin-bottom:8px'>PDF / Email / Cliq</div>"+
+    "<div class='g2' style='margin-bottom:10px'><button class='"+(cust?"bp":"bg")+" bsm' data-ns='cust'>CUSTOMER COPY</button><button class='"+(cust?"bg":"bp")+" bsm' data-ns='int'>INTERNAL COPY</button></div>"+
+    (cust?"<div style='font-size:11px;color:var(--dim);margin-bottom:8px'>Customer copy leaves out Parts, internal photos, and model / serial numbers.</div>":"<div style='font-size:11px;color:var(--red);margin-bottom:8px'>Internal copy keeps everything. Don't send it to a customer.</div>")+
+    "<div class='stitle'>Sections</div>";
+  secs.forEach(function(x,i){var dis=cust&&x.internal;
+    h+="<label style='display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:14px"+(dis?";opacity:.45":"")+"'><input type='checkbox' data-nsec='"+i+"'"+(NS.secs[i]&&!dis?" checked":"")+(dis?" disabled":"")+" style='width:20px;height:20px'> "+notesEsc(x.name)+(x.internal?" &#128274;":"")+"</label>";});
+  if(NS.order.length){h+="<div class='stitle' style='margin-top:8px'>Photos (in this order)</div>";
+    NS.order.forEach(function(id,j){var o=byId[id];if(!o)return;var dis=cust&&o.p.internal;
+      h+="<div style='display:flex;gap:6px;align-items:center;margin-bottom:6px"+(dis?";opacity:.45":"")+"'><input type='checkbox' data-nph='"+notesEsc(id)+"'"+(NS.on[id]&&!dis?" checked":"")+(dis?" disabled":"")+" style='width:20px;height:20px'>"+
+        "<img data-nthumb='"+notesEsc(id)+"' style='width:44px;height:44px;object-fit:cover;border-radius:6px;background:#222'>"+
+        "<div style='flex:1;font-size:13px'>Photo "+o.k+(o.p.internal?" &#128274;":"")+"<div style='font-size:11px;color:var(--dim)'>"+notesEsc(notesPhotoText(o.p).slice(0,60))+"</div></div>"+
+        "<button class='bg bsm' data-nup='"+j+"'"+(j?"":" disabled")+">&#9650;</button><button class='bg bsm' data-ndn='"+j+"'"+(j<NS.order.length-1?"":" disabled")+">&#9660;</button></div>";});}
+  h+="<div style='display:flex;flex-direction:column;gap:6px;margin-top:10px'>"+
+    "<button class='bp' data-ns='pdfshare'>SHARE PDF (EMAIL, CLIQ, TEXT...)</button>"+
+    "<button class='bg' data-ns='pdfsave'>SAVE PDF TO PHONE</button>"+
+    "<button class='bg' data-ns='photos'>SHARE PHOTOS + TEXT (NO PDF)</button>"+
+    "<button class='bg' data-ns='mail'>EMAIL TEXT ONLY</button>"+
+    "<button class='bg bsm' data-ns='x'>CANCEL</button></div>"+
+    "<div style='font-size:11px;color:var(--dim);margin-top:8px'>Share opens Android's share list: pick Zoho Mail or Gmail to email it, or Zoho Cliq to send it to a chat. The subject is the deal name.</div>";
+  notesModal(h);
+  NS.order.forEach(function(id){var o=byId[id];if(o)notesPhotoData(o.p).then(function(d){var im=document.querySelector("[data-nthumb='"+id+"']");if(im&&d)im.src=d;});});
+  var box=el("notes-modal-box");
+  box.onchange=function(e){var t=e.target;if(t.hasAttribute("data-nsec"))NS.secs[t.getAttribute("data-nsec")]=t.checked;if(t.hasAttribute("data-nph"))NS.on[t.getAttribute("data-nph")]=t.checked;};
+  box.onclick=function(e){e.stopPropagation();var b=e.target.closest("[data-ns],[data-nup],[data-ndn]");if(!b)return;
+    if(b.hasAttribute("data-nup")||b.hasAttribute("data-ndn")){var j=+(b.getAttribute("data-nup")||b.getAttribute("data-ndn")),k=b.hasAttribute("data-nup")?j-1:j+1;var t=NS.order[j];NS.order[j]=NS.order[k];NS.order[k]=t;return notesShareRender();}
+    var a=b.getAttribute("data-ns");
+    if(a==="x")return notesCloseModal();
+    if(a==="cust"||a==="int"){NS.copy=a==="cust"?"customer":"internal";return notesShareRender();}
+    notesShareGo(a);
+  };
+}
+// What goes out, already filtered for a customer copy.
+function notesSharePick(){
+  var n=notesCurrent(),cust=NS.copy==="customer",deal=notesDealObj(n);
+  var secs=notesSections(n.text).filter(function(x){return x.body;}).filter(function(x,i){return NS.secs[i]&&!(cust&&x.internal);});
+  var raw=secs.map(function(x){return(x.name==="My notes"?"":"## "+x.name+"\n")+x.body;}).join("\n\n");
+  var byId={};(n.photos||[]).forEach(function(p){byId[p.id]=p;});
+  var photos=NS.order.map(function(id){return byId[id];}).filter(function(p){return p&&NS.on[p.id]&&!(cust&&p.internal);});
+  var label=cust?"Customer Copy":"Internal Copy";
+  var keep=cust&&typeof customerCopyKeepTokens==="function"?customerCopyKeepTokens(deal&&deal.Deal_Name,raw,deal&&deal.Account_Name):null;
+  var text=cust&&typeof customerSafeText==="function"?customerSafeText(raw,keep):raw;
+  var subject=(deal&&deal.Deal_Name)||n.title||"Field note";
+  if(cust&&deal&&deal.Deal_Name&&typeof customerSafeDealName==="function")subject=customerSafeDealName(deal.Deal_Name,raw,deal.Account_Name)||subject;
+  return{n:n,deal:deal,cust:cust,label:label,raw:raw,text:text,keep:keep,photos:photos,subject:subject};
+}
+function notesShareText(o){
+  var lines=[o.subject];if(o.text)lines.push(o.text.replace(/^## /gm,""));
+  o.photos.forEach(function(p,i){var t=o.cust?(typeof customerSafeText==="function"?customerSafeText(p.synthesis||p.desc||"",o.keep):""):notesPhotoText(p);t=String(t||"").replace(/^\s*[-*]\s+/gm,"").replace(/\n+/g,"; ").trim();lines.push("Photo "+(i+1)+(t?": "+t:""));});
+  return lines.join("\n\n");
+}
+async function notesBuildPdf(o){
+  if(!window.jspdf||typeof buildPDF!=="function"){showToast("The PDF maker didn't load. Check signal and try again.",5000);return null;}
+  var ph=[];
+  for(var i=0;i<o.photos.length;i++){var p=o.photos[i],d=await notesPhotoData(p);if(!d)continue;
+    var dims=await new Promise(function(r){var im=new Image();im.onload=function(){r([im.naturalWidth,im.naturalHeight]);};im.onerror=function(){r([0,0]);};im.src=d;});
+    ph.push({display:d,desc:p.desc||"",aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",time:p.time||"",_rw:dims[0],_rh:dims[1]});}
+  var doc=buildPDF(o.raw,o.deal,ph,null,typeof currentTechnicianName==="function"?currentTechnicianName():"",o.label);
+  var name=(typeof reportPdfFileName==="function"?reportPdfFileName(o.deal?o.deal.Account_Name:(o.n.title||"Note"),new Date(),o.label):"Note.pdf");
+  return{doc:doc,name:name};
+}
+async function notesShareGo(a){
+  var o=notesSharePick();
+  if(!o.text&&!o.photos.length){showToast("Pick at least one section or photo",3000);return;}
+  notesCloseModal();
+  if(a==="mail"){location.href="mailto:?subject="+encodeURIComponent(o.subject)+"&body="+encodeURIComponent(notesShareText(o));return;}
+  if(a==="photos"){var files=[];for(var i=0;i<o.photos.length;i++){var src=o.cust?Object.assign({},o.photos[i],{synthesis:customerSafeText(o.photos[i].synthesis||o.photos[i].desc||"",o.keep),desc:"",aiDesc:""}):o.photos[i];var f=await notesPhotoFile(src,true);if(f)files.push(f);}
+    return notesShare({files:files,text:notesShareText(o),title:o.subject});}
+  showToast("Building the PDF...",15000);
+  var r=await notesBuildPdf(o);if(!r)return;
+  if(a==="pdfsave"){r.doc.save(r.name);showToast("PDF saved",2500);return;}
+  var blob=r.doc.output("blob"),file;try{file=new File([blob],r.name,{type:"application/pdf"});}catch(e){file=null;}
+  if(file&&navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:o.subject,text:o.subject});return;}catch(e){if(e&&e.name==="AbortError")return;}}
+  r.doc.save(r.name);showToast("Sharing isn't available here, so the PDF was saved instead",5000);
+}

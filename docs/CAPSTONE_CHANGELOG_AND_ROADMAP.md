@@ -6,8 +6,8 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 
 ```text
 Last updated: 2026-12-19
-Current live version: v421
-Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=421
+Current live version: v422
+Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=422
 ```
 
 ---
@@ -36,6 +36,7 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
+| v422 | — | **Notes: PDF / Email / Cliq.** A note's new PDF / EMAIL / CLIQ button picks sections and photos (tick, reorder with arrows) and a Customer or Internal copy, then: share a PDF built by `buildPDF()` (same letterhead and customer-copy filter as reports) through Android's share list (Zoho Mail, Gmail, Zoho Cliq, text), save the PDF, share the photos with their notes printed on them plus the text, or email the text only (`mailto:`). Subject is the deal name. Customer copy leaves out Parts (internal) and internal photos even if ticked, and runs text through `customerSafeText()`. No direct Zoho Mail / Cliq API yet (the proxy has neither); Android share covers both apps. |
 | v421 | — | **Inbox moved into Notes.** The Inbox tab is gone from the tab bar; its screen (Plaud pull, audio upload, manual notes, link to deal, summary, Save to Zoho) is now the **Recordings** view of the Notes tab, behind a NOTES / RECORDINGS switch, and the unlinked-recordings badge sits on the Notes tab. Each recording has **Make a Note** (transcript becomes the note, summary its own section, deal carried; a second tap opens the same note). `go("inbox")` opens Recordings; a user allowed Inbox can open Notes; Notes added to the per-user tab toggles. Brad's call (2026-12-19) to cut tab overlap; the separate Field Notes artifact is no longer being extended. |
 | v420 | — | **Capture: press and hold a photo.** Holding a photo on Capture opens the same menu as the Notes tab: share the picture through Android (text, Cliq, email), share it with its description printed on it, open it full screen with pinch / double-tap zoom and swipe between photos, edit the description, save to phone, copy the text, or remove it. The browser's own image menu is turned off on those photos. Field ask (2026-12-19). |
 | v419 | — | **Notes / Field Notes photos sized like Capture photos.** Photos brought into a capture from a note (Notes tab or a Field Notes file) are shrunk to Capture's own size (1280 px, JPEG 0.72) in `loadFieldNotesDraft()`, and the Notes tab stores new photos at that size. Field test: the first note→capture report saved but its PDF was too large to attach to the deal. |
