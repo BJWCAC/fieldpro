@@ -387,3 +387,6 @@ body.light .hist-card{background:#fff}
 #notes-viewer .nv-bar{position:absolute;left:0;right:0;top:0;display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px;z-index:2;background:linear-gradient(#000c,#0000)}
 #notes-viewer .nv-bot{top:auto;bottom:0;justify-content:center;background:linear-gradient(#0000,#000c)}
 #nv-cap{flex:1;color:#fff;font-size:12px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Capture photos: press and hold opens the CapStone menu, not the browser's image menu */
+.pcard img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}

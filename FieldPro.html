@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=418"/>
+<link rel="stylesheet" href="src/styles.css?v=420"/>
 
 </head>
 <body autocomplete="off">
@@ -318,6 +318,7 @@
     <label class="fbtn bb-lg" style="margin-bottom:8px">Add Photos<input type="file" accept="image/*" multiple style="display:none" onchange="addPhotos(this)"/></label>
     <button class="bg-lg" id="phone-save-all-btn" onclick="saveAllCapturePhotosToPhone()" style="display:none;margin-bottom:8px">Save All Photos to Phone</button>
     <div id="photo-cards"></div>
+    <div id="photo-hold-hint" style="display:none;font-size:11px;color:var(--dim);margin:-4px 0 8px">Press and hold a photo to share it, zoom in, or save it.</div>
   </div>
   <div class="card" style="margin-bottom:10px">
     <div class="stitle">Report Sections</div>
@@ -1260,10 +1261,10 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=418"></script>
-<script src="src/app.js?v=418"></script>
-<script src="src/results-setup.js?v=418"></script>
-<script src="src/notes.js?v=418"></script>
+<script src="src/accounts-map.js?v=420"></script>
+<script src="src/app.js?v=420"></script>
+<script src="src/results-setup.js?v=420"></script>
+<script src="src/notes.js?v=420"></script>
 
 </body>
 </html>

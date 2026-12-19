@@ -6,8 +6,8 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 
 ```text
 Last updated: 2026-12-19
-Current live version: v418
-Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=418
+Current live version: v420
+Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=420
 ```
 
 ---
@@ -36,6 +36,8 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
+| v420 | — | **Capture: press and hold a photo.** Holding a photo on Capture opens the same menu as the Notes tab: share the picture through Android (text, Cliq, email), share it with its description printed on it, open it full screen with pinch / double-tap zoom and swipe between photos, edit the description, save to phone, copy the text, or remove it. The browser's own image menu is turned off on those photos. Field ask (2026-12-19). |
+| v419 | — | **Notes / Field Notes photos sized like Capture photos.** Photos brought into a capture from a note (Notes tab or a Field Notes file) are shrunk to Capture's own size (1280 px, JPEG 0.72) in `loadFieldNotesDraft()`, and the Notes tab stores new photos at that size. Field test: the first note→capture report saved but its PDF was too large to attach to the deal. |
 | v418 | — | **Notes tab.** A new Notes tab (before Capture) brings the Field Notes app into CapStone in CapStone's own look: quick notes with search, a linked deal (same deal picker), sections that open, peek and shut from their title bar, Claude actions (Tidy up, Summarize, Customer update, Parts to order, Next steps) each added as its own titled section, photos with the technician note / AI observation / AI synthesis (`addAiPhotoNotes`), NAMEPLATE → PARTS reading a nameplate into an internal **Parts (internal)** section, long-press menus (Android Share of the picture or the picture with its note printed on it, full-screen pinch zoom, save, copy), START CAPTURE FROM THIS NOTE (same path as the Field Notes import) and SAVE NOTE TO ZOHO DEAL as an Internal Copy note. Parts and internal photos stay out of Customer update and the note's plain share; Customer update text also runs through `redactCustomerCopyText()`. Notes live in localStorage `fp_notes`, photos in IndexedDB. `tests/notes-tab.js`. |
 | v417 | — | **Capture: start from a Field Notes note.** A FROM FIELD NOTES button on Capture loads a note saved by the Field Notes app (a `field-notes-capture` .json): the deal (matched from cached deals, else rebuilt from the file), the note's text into Voice Notes, its internal nameplate Parts into section 2, and its photos with the technician note / AI note / combined note in `desc` / `aiDesc` / `synthesis`, so the Customer Copy filter applies unchanged. The current capture is saved to History first. New `tests/field-notes-import.js`. |
 | v416 | — | **Results: In progress marks, resume on app start, In progress rows first.** Screen 1's In progress map is owned by one function and tied to its deal: a saved draft adds the row even when the map was never read (field report: no badge after Back on v415), a discard removes it, and Back / showing the tab re-read the drafts from the phone. On app start, after the Capture and Asset draft prompts, CapStone opens the Results tab on the asset left open (same screen), selecting its deal even when nothing else restored one; tapping Results after a reload does the same instead of asking for a deal. To do lists rows with a draft first, most recently saved first. New `tests/results-inprogress.js` drives the real screen 1 code. |

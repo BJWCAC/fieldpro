@@ -46,7 +46,7 @@ function notesAddSection(n,head,body){
 }
 
 // ---- rendering ----
-function renderNotesTab(){if(N.cur&&notesCurrent())renderNoteEditor();else{N.cur=null;renderNotesList();}}
+function renderNotesTab(){N.src=null;if(N.cur&&notesCurrent())renderNoteEditor();else{N.cur=null;renderNotesList();}}
 function renderNotesList(){
   var box=el("notes-body");if(!box)return;
   var q=((el("notes-search")||{}).value||"").toLowerCase();
@@ -129,8 +129,14 @@ function notesFoldAll(){
 }
 
 // ---- photos ----
+function notesSrc(){
+  if(N.src!=="capture")return notesCurrent();
+  var d=(typeof A!=="undefined"&&A.sel)||{};
+  return{photos:(typeof A!=="undefined"&&A.photos)||[],account:d.Account_Name&&(d.Account_Name.name||d.Account_Name)||"",title:d.Deal_Name||"Capture"};
+}
 function notesPhotoText(p){return String(p.synthesis||[p.desc,p.aiDesc].filter(Boolean).join("\n")||"").trim();}
 async function notesPhotoData(p){
+  if(p&&typeof p.display==="string"&&/^data:image\//.test(p.display))return p.display;
   if(N.photos[p.id])return N.photos[p.id];
   var m=await fpIdbGetPhotos([p.id]);if(m[p.id])N.photos[p.id]=m[p.id];return m[p.id]||"";
 }
@@ -143,7 +149,7 @@ async function notesDrawPhotos(n){
 }
 function notesReadFile(f){return new Promise(function(r){var fr=new FileReader();fr.onload=function(){r(fr.result);};fr.onerror=function(){r(null);};fr.readAsDataURL(f);});}
 async function notesShrink(dataUrl){
-  var b64=await compressPhoto(dataUrl,1600,0.82);if(!b64)return dataUrl;
+  var b64=await compressPhoto(dataUrl,1280,0.72);if(!b64)return dataUrl;
   return /^data:/.test(b64)?b64:"data:image/jpeg;base64,"+b64;
 }
 async function notesAddPhotos(input,nameplate){
@@ -221,7 +227,7 @@ function notesMenu(it){
   var b=function(a,l){return "<button class='bg' style='width:100%;text-align:left;margin-bottom:6px' data-m='"+a+"'>"+l+"</button>";};
   notesModal("<div style='font-family:Barlow Condensed,sans-serif;font-size:18px;font-weight:800;margin-bottom:8px'>"+notesEsc(it.name)+(it.internal?" &#128274;":"")+"</div>"+
     (it.internal?"<div style='font-size:12px;color:var(--dim);margin-bottom:8px'>Internal: keep this away from customers.</div>":"")+
-    (it.photo?b("share","Share picture (text, Cliq, email...)")+b("sharecap","Share picture with its note on it")+b("view","Open full screen and zoom")+b("notes","Photo notes")+b("save","Save picture to phone"):b("share","Share text (text, Cliq, email...)"))+
+    (it.photo?b("share","Share picture (text, Cliq, email...)")+b("sharecap","Share picture with its note on it")+b("view","Open full screen and zoom")+b("notes",it.capture?"Edit description":"Photo notes")+b("save","Save picture to phone"):b("share","Share text (text, Cliq, email...)"))+
     b("copy","Copy text")+(it.photo?b("delete","<span style='color:var(--red)'>Remove photo</span>"):"")+
     "<button class='bg bsm' onclick='notesCloseModal()'>CANCEL</button>");
   el("notes-modal-box").onclick=async function(e){
@@ -229,6 +235,9 @@ function notesMenu(it){
     var text=notesItemText(it);
     if(a==="copy"){notesCloseModal();try{await navigator.clipboard.writeText(text);showToast("Copied",2000);}catch(err){showToast("Copy was blocked",3000);}return;}
     if(a==="view"){notesCloseModal();return notesView(it.photo.id);}
+    if(it.capture&&a==="notes"){notesCloseModal();var ta=el("ta-"+it.photo.id);if(ta){ta.scrollIntoView({block:"center"});ta.focus();}return;}
+    if(it.capture&&a==="delete"){notesCloseModal();if(confirm("Remove this photo from the capture?"))removePhoto(it.photo.id);return;}
+    if(it.capture&&a==="save"){notesCloseModal();var idx=A.photos.indexOf(it.photo);if(saveCapturePhotoToPhone(it.photo,idx,{source:it.photo.phoneSource||"photo"}))renderPhotoCards();return;}
     if(a==="notes"){notesCloseModal();return notesPhotoPop(it.photo.id);}
     if(a==="delete"){notesCloseModal();return notesRemovePhoto(it.photo.id);}
     if(a==="save"){notesCloseModal();var f=await notesPhotoFile(it.photo,false);if(f){var u=URL.createObjectURL(f),l=document.createElement("a");l.href=u;l.download=f.name;document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u);},4000);}return;}
@@ -244,7 +253,7 @@ async function notesShare(o){
   try{await navigator.clipboard.writeText(o.text||"");showToast("Sharing isn't available here — text copied",4000);}catch(e){showToast("Sharing isn't available here",3000);}
 }
 async function notesPhotoFile(p,withCap){
-  var n=notesCurrent();var d=await notesPhotoData(p);if(!d){showToast("Photo not on this phone",3000);return null;}
+  var n=notesSrc();var d=await notesPhotoData(p);if(!d){showToast("Photo not on this phone",3000);return null;}
   var img=await new Promise(function(r){var i=new Image();i.onload=function(){r(i);};i.onerror=function(){r(null);};i.src=d;});if(!img)return null;
   var k=n?(n.photos||[]).map(function(x){return x.id;}).indexOf(p.id)+1:1;
   var cap=withCap?("Photo "+k+(notesPhotoText(p)?": "+notesPhotoText(p):"")+(n&&n.account?" — "+n.account:"")):"";
@@ -263,7 +272,7 @@ function notesRemovePhoto(id){
 // full-screen viewer: pinch or double-tap to zoom, drag to pan, arrows to move
 var NV={ids:[],i:0,s:1,x:0,y:0,pts:{},pinch:null,last:0};
 function notesView(id){
-  var n=notesCurrent();if(!n)return;NV.ids=(n.photos||[]).map(function(p){return p.id;});NV.i=Math.max(0,NV.ids.indexOf(id));
+  var n=notesSrc();if(!n)return;NV.ids=(n.photos||[]).map(function(p){return p.id;});NV.i=Math.max(0,NV.ids.indexOf(id));
   var v=el("notes-viewer");
   if(!v){v=document.createElement("div");v.id="notes-viewer";
     v.innerHTML="<div class='nv-bar'><button class='bg bsm' data-v='x'>&#10005; CLOSE</button><span id='nv-cap'></span><button class='bg bsm' data-v='r'>1:1</button></div><img id='nv-img' alt=''/><div class='nv-bar nv-bot'><button class='bg bsm' data-v='p'>&#8249;</button><button class='bg bsm' data-v='s'>SHARE</button><button class='bg bsm' data-v='n'>&#8250;</button></div>";
@@ -271,7 +280,7 @@ function notesView(id){
     v.addEventListener("click",function(e){var b=e.target.closest("[data-v]");if(!b)return;var a=b.getAttribute("data-v");
       if(a==="x")v.classList.remove("on");if(a==="r"){NV.s=1;NV.x=NV.y=0;notesViewApply();}
       if(a==="p"&&NV.i>0){NV.i--;notesViewShow();}if(a==="n"&&NV.i<NV.ids.length-1){NV.i++;notesViewShow();}
-      if(a==="s"){var n2=notesCurrent();var p=n2&&(n2.photos||[]).filter(function(x){return x.id===NV.ids[NV.i];})[0];if(p)notesPhotoFile(p,false).then(function(f){notesShare({files:f?[f]:[],text:"Photo "+(NV.i+1)});});}});
+      if(a==="s"){var n2=notesSrc();var p=n2&&(n2.photos||[]).filter(function(x){return x.id===NV.ids[NV.i];})[0];if(p)notesPhotoFile(p,false).then(function(f){notesShare({files:f?[f]:[],text:"Photo "+(NV.i+1)});});}});
     v.addEventListener("pointerdown",function(e){if(e.target.closest("button"))return;NV.pts[e.pointerId]={x:e.clientX,y:e.clientY};var k=Object.keys(NV.pts);
       if(k.length===2){var a=NV.pts[k[0]],b=NV.pts[k[1]];NV.pinch={d:Math.hypot(a.x-b.x,a.y-b.y),s:NV.s};}
       if(k.length===1){var t=Date.now();if(t-NV.last<300){if(NV.s>1){NV.s=1;NV.x=NV.y=0;}else{NV.s=2.5;NV.x=(innerWidth/2-e.clientX)*1.5;NV.y=(innerHeight/2-e.clientY)*1.5;}notesViewApply();}NV.last=t;}});
@@ -285,7 +294,7 @@ function notesView(id){
 }
 function notesViewApply(){var i=el("nv-img");if(i)i.style.transform="translate(calc(-50% + "+NV.x+"px), calc(-50% + "+NV.y+"px)) scale("+NV.s+")";}
 async function notesViewShow(){
-  var n=notesCurrent();var p=n&&(n.photos||[]).filter(function(x){return x.id===NV.ids[NV.i];})[0];if(!p)return;
+  var n=notesSrc();var p=n&&(n.photos||[]).filter(function(x){return x.id===NV.ids[NV.i];})[0];if(!p)return;
   NV.s=1;NV.x=NV.y=0;el("nv-img").src=await notesPhotoData(p)||"";notesViewApply();
   el("nv-cap").textContent="Photo "+(NV.i+1)+" of "+NV.ids.length+(notesPhotoText(p)?" · "+notesPhotoText(p):"");
 }
@@ -364,6 +373,7 @@ function notesDelete(){
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",onReady);else onReady();
 })();
 function notesLongPress(hit){
+  N.src=null;
   if(hit.classList.contains("notes-card")){
     var id=hit.getAttribute("data-note");N.cur=id;var n=notesCurrent();if(!n)return;
     notesModal("<div style='font-family:Barlow Condensed,sans-serif;font-size:18px;font-weight:800;margin-bottom:8px'>"+notesEsc(n.title||n.account||"Note")+"</div>"+
@@ -381,3 +391,27 @@ function notesLongPress(hit){
   var i=+hit.getAttribute("data-fold"),secs=notesSections(n2.text,true),x=secs[i];
   if(x)notesMenu({name:x.name,text:x.body,internal:!!x.internal});
 }
+
+// ---- Capture photos: the same press-and-hold menu and zoom viewer as Notes ----
+function capPhotoMenu(pid){
+  var p=(A.photos||[]).filter(function(x){return x.id===pid;})[0];if(!p)return;
+  N.src="capture";var i=A.photos.indexOf(p);
+  notesMenu({name:"Photo "+(i+1)+(p.label?" — "+p.label:""),text:notesPhotoText(p),photo:p,capture:true});
+}
+(function(){
+  var C={t:null,fired:false,start:null};
+  function onReady(){
+    var wrap=el("photo-cards");if(!wrap)return;
+    wrap.addEventListener("pointerdown",function(e){
+      C.fired=false;var card=e.target.closest(".pcard");if(!card||!e.target.closest("img,.pc-missing"))return;
+      var pid=card.getAttribute("data-photo-id");clearTimeout(C.t);C.start={x:e.clientX,y:e.clientY};
+      C.t=setTimeout(function(){C.fired=true;try{navigator.vibrate&&navigator.vibrate(30);}catch(err){}capPhotoMenu(pid);},550);
+    });
+    wrap.addEventListener("pointermove",function(e){if(C.start&&Math.hypot(e.clientX-C.start.x,e.clientY-C.start.y)>10)clearTimeout(C.t);});
+    wrap.addEventListener("pointerup",function(){clearTimeout(C.t);});
+    wrap.addEventListener("pointercancel",function(){clearTimeout(C.t);});
+    wrap.addEventListener("click",function(e){if(C.fired){C.fired=false;e.preventDefault();e.stopPropagation();}},true);
+    wrap.addEventListener("contextmenu",function(e){if(e.target.closest(".pcard img"))e.preventDefault();});
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",onReady);else onReady();
+})();
