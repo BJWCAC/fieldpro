@@ -148,6 +148,65 @@ function resultsCertUnit(cert,section){
   return "";
 }
 function resultsPointName(v,isZero){return isZero&&v===0?"Zero":resultsFmtNum(v);}
+// ---- Calibration requirements (docs/RESULTS_TAB_DESIGN.md) ----
+// The asset's own requirement wins, then the customer's default for this
+// instrument type, then the customer's default for every instrument. null =
+// none set, and the setup falls back to the last certificate / asset spec.
+function resultsReqText(v){var t=String(v==null?"":v).trim();return t==="-None-"?"":t;}
+function resultsReqBasis(v){var t=String(v||"").trim();return /span|scale|range/i.test(t)?"Span":/reading|rate/i.test(t)?"Reading":"";}
+function resultsReqFrom(from,standard,pct,basis,resolution,who,date,label){
+  standard=resultsReqText(standard);
+  if(!standard)return null;
+  return{from:from,label:label||"",standard:standard,pct:resultsParseNum(pct),basis:resultsReqBasis(basis),
+    resolution:resultsParseNum(resolution),who:String(who||"").trim(),date:String(date||"").slice(0,10)};
+}
+function resultsAccountIdOf(eq){var a=eq&&eq.Account;return a?String(a.id||a):"";}
+function resultsCalRequirement(ctx,instrumentType){
+  ctx=ctx||{};
+  var eq=ctx.equipment||{};
+  var own=resultsReqFrom("asset",eq.Cal_Tolerance_Standard,eq.Cal_Tolerance_Percent,eq.Cal_Tolerance_Basis,eq.Cal_Required_Resolution,eq.Cal_Requirement_Source,eq.Cal_Requirement_Date);
+  if(own)return own;
+  var acc=ctx.account,rows=(acc&&acc.Cal_Requirements)||[];
+  var it=String(instrumentType||"").trim().toLowerCase(),typed=null,all=null;
+  rows.forEach(function(r){
+    if(!r)return;
+    var rt=resultsReqText(r.Instrument_Type).toLowerCase();
+    var req=resultsReqFrom("customer",r.Tolerance_Standard,r.Tolerance_Percent,r.Tolerance_Basis,r.Required_Resolution,r.Requirement_Source,r.Requirement_Date,acc.Account_Name);
+    if(!req)return;
+    if(rt&&it&&rt===it&&!typed)typed=req;
+    else if(!rt&&!all)all=req;
+  });
+  return typed||all;
+}
+// "per <who>, <date>" for the tolerance source and the Customer Notes line.
+function resultsReqSourceText(req){
+  if(!req)return "";
+  var d=req.date&&/^\d{4}-\d{2}-\d{2}$/.test(req.date)?(+req.date.slice(5,7))+"/"+req.date.slice(0,4):"";
+  return [req.who,d].filter(Boolean).join(", ");
+}
+function resultsReqTagText(req){
+  if(!req)return "";
+  var who=resultsReqSourceText(req);
+  return (req.from==="asset"?"From this asset's requirement":"From "+(req.label?req.label+"'s":"the customer's")+" default")+(who?" · per "+who:"");
+}
+// Last certificate disagrees with the requirement: shown in red, never blocks.
+function resultsReqMismatch(s){
+  var r=s&&s.requirement;
+  if(!r||s.source!=="last_certificate"||!s.lastCertStandard)return "";
+  var same=s.lastCertStandard===r.standard&&(r.pct===null||s.lastCertAccuracy===null||resultsNear(r.pct,s.lastCertAccuracy));
+  if(same)return "";
+  return "Last certificate used "+s.lastCertStandard+(s.lastCertAccuracy!==null?" "+resultsFmtNum(s.lastCertAccuracy)+"%":"")+" — check which is right";
+}
+// Picks up the requirement for the current instrument type and applies it.
+function resultsApplyRequirement(s,ctx){
+  var req=resultsCalRequirement(ctx,s.instrumentType);
+  s.requirement=req;
+  if(!req)return s;
+  var tsChoices=resultsPicklistChoices((ctx&&ctx.picklists||{}).toleranceStandardUsed);
+  if(!tsChoices.length||resultsChoiceAllowed(req.standard,tsChoices))s.toleranceStandard=req.standard;
+  if(req.resolution!==null)s.division={value:req.resolution,from:"requirement",confirmed:true};
+  return s;
+}
 // A fresh setup for one asset: copy-forward from the last Certificate, else the
 // asset's specs. Readings, notes, site values and status never carry over.
 function resultsBuildSetup(ctx){
@@ -165,7 +224,7 @@ function resultsBuildSetup(ctx){
     unit:{value:"",from:""},outputUnit:"",
     division:{value:null,from:"",confirmed:true},
     tolerance:{pct:null,pctFrom:"",basis:"",basisFrom:"",confirmed:true,source:""},
-    manufacturerRef:null,
+    manufacturerRef:null,requirement:null,
     inputs:[],outputs:[],standards:[],
     siteTemp:"",siteHumidity:"",testGasLot:"",
     customerNotesLine:"",customerNotesEdited:false
@@ -192,6 +251,7 @@ function resultsBuildSetup(ctx){
       }
     }
   }
+  resultsApplyRequirement(s,ctx);
   if(!s.toleranceStandard&&(!tsChoices.length||tsChoices.some(function(c){return c.actual===RESULTS_TOL_MANUFACTURER;})))s.toleranceStandard=RESULTS_TOL_MANUFACTURER;
   resultsApplyToleranceSource(s,{specs:specs});
   return s;
@@ -211,13 +271,19 @@ function resultsApplyToleranceSource(s,ctx){
   s.manufacturerRef=mfr?{pct:mfr.pct,basis:mfr.basis}:null;
   var t={pct:null,pctFrom:"",basis:"",basisFrom:"",confirmed:true,source:""};
   var std=s.toleranceStandard;
-  if(std===RESULTS_TOL_MANUFACTURER){
+  var req=s.requirement;
+  if(req&&req.standard===std&&req.pct!==null){
+    // The requirement on file wins over the last certificate and the asset spec.
+    t.pct=req.pct;t.pctFrom="requirement";t.basis=req.basis;t.basisFrom=req.basis?"requirement":"";t.source=resultsReqSourceText(req);
+  }else if(std===RESULTS_TOL_MANUFACTURER){
     if(mfr){t.pct=mfr.pct;t.pctFrom=mfr.from;t.basis=mfr.basis;t.basisFrom=mfr.basisFrom;}
   }else if(std===RESULTS_TOL_CUSTOMER){
     // Never the asset spec. Copy only from a last Certificate that also used customer tolerances.
     if(hasCert&&certStd===RESULTS_TOL_CUSTOMER&&certAcc!==null){t.pct=certAcc;t.pctFrom="last";}
-  }else if(std===RESULTS_TOL_MPCA){
-    if(hasCert&&certStd===RESULTS_TOL_MPCA&&certAcc!==null){t.pct=certAcc;t.pctFrom="last";}
+  }else if(std){
+    // MPCA or any other non-manufacturer standard: the last certificate only
+    // if it used the same standard, else the tech enters it.
+    if(hasCert&&certStd===std&&certAcc!==null){t.pct=certAcc;t.pctFrom="last";}
   }
   t.confirmed=!(t.pctFrom==="spec"||t.basisFrom==="spec");
   s.tolerance=t;
@@ -270,6 +336,7 @@ function resultsStartBlockers(s){
     if(!String(t.source||"").trim())why.push("Enter who gave the customer tolerance");
   }
   if(s.toleranceStandard===RESULTS_TOL_MPCA&&(t.pct===null||t.pct===undefined))why.push("Enter the MPCA tolerance %");
+  else if(s.toleranceStandard&&s.toleranceStandard!==RESULTS_TOL_MANUFACTURER&&s.toleranceStandard!==RESULTS_TOL_CUSTOMER&&!resultsIsBlockedChoice(s.toleranceStandard)&&(t.pct===null||t.pct===undefined))why.push("Enter the "+s.toleranceStandard+" tolerance %");
   if(!t.confirmed)why.push("Confirm the accuracy from the asset spec");
   if(s.division&&s.division.from==="asset"&&!s.division.confirmed)why.push("Confirm the division from the asset record");
   return why;
@@ -408,7 +475,8 @@ function resultsCtxFor(assetId){
     equipment:(A.resultsEquipment||{})[assetId]||null,
     last:(A.resultsLast||{})[assetId]||null,
     picklists:A.resultsPicklists||{},
-    specs:resultsAssetSpecs((A.resultsEquipment||{})[assetId]||null)
+    specs:resultsAssetSpecs((A.resultsEquipment||{})[assetId]||null),
+    account:(A.resultsAccounts||{})[resultsAccountIdOf((A.resultsEquipment||{})[assetId])]||null
   };
 }
 function resultsRowFor(assetId){
@@ -656,7 +724,43 @@ function resultsGoScreen(screen){
 // ======================= Setup edits (screen 3) =======================
 
 function resultsSetup(){return A.resultsDraft&&A.resultsDraft.setup;}
-function resultsSetInstrumentType(v){var s=resultsSetup();if(!s)return;s.instrumentType=v;resultsRender();resultsDraftChanged();}
+function resultsSetInstrumentType(v){
+  var s=resultsSetup();if(!s)return;
+  s.instrumentType=v;
+  // A customer default can be set per instrument type: pick it up again.
+  var ctx=resultsCtxFor(A.resultsDraft.assetId),before=JSON.stringify(s.requirement||null);
+  var req=resultsCalRequirement(ctx,v);
+  if(JSON.stringify(req||null)!==before&&req){resultsApplyRequirement(s,ctx);resultsApplyToleranceSource(s,{specs:ctx.specs});}
+  resultsRender();resultsDraftChanged();
+}
+// What "Save for this asset" would write, or null when there is nothing new.
+function resultsAssetReqFields(s){
+  if(!s||resultsIsBlockedChoice(s.toleranceStandard)||s.toleranceStandard===RESULTS_TOL_MANUFACTURER)return null;
+  var t=s.tolerance||{};
+  if(t.pct===null||t.pct===undefined||!t.basis)return null;
+  var r=s.requirement;
+  var div=s.division&&s.division.value!==null&&s.division.value!==undefined?s.division.value:null;
+  if(r&&r.from==="asset"&&r.standard===s.toleranceStandard&&r.pct!==null&&resultsNear(r.pct,t.pct)&&r.basis===t.basis)return null;
+  return{Cal_Tolerance_Standard:s.toleranceStandard,Cal_Tolerance_Percent:t.pct,Cal_Tolerance_Basis:t.basis,
+    Cal_Required_Resolution:div,Cal_Requirement_Source:String(t.source||"").trim(),Cal_Requirement_Date:resultsTodayYmd()};
+}
+async function resultsSaveReqForAsset(){
+  var s=resultsSetup();if(!s)return;
+  var fields=resultsAssetReqFields(s);if(!fields)return;
+  var assetId=A.resultsDraft.assetId;
+  if(!confirm("Save "+fields.Cal_Tolerance_Standard+" "+resultsFmtNum(fields.Cal_Tolerance_Percent)+"% of "+fields.Cal_Tolerance_Basis.toLowerCase()+" on this asset in Zoho? Next visit starts from it."))return;
+  resultsUi().reqSaving=true;resultsRender();
+  var res=await resultsSaveAssetRequirement(assetId,fields);
+  resultsUi().reqSaving=false;
+  if(!res.ok){showToast("Not saved: "+res.error,6000);resultsRender();return;}
+  var cur=resultsSetup();
+  if(cur&&A.resultsDraft.assetId===assetId){
+    cur.requirement=resultsReqFrom("asset",fields.Cal_Tolerance_Standard,fields.Cal_Tolerance_Percent,fields.Cal_Tolerance_Basis,fields.Cal_Required_Resolution,fields.Cal_Requirement_Source,fields.Cal_Requirement_Date);
+    resultsDraftChanged();
+  }
+  showToast("Saved on the asset — next visit starts from it",4000);
+  resultsRender();
+}
 function resultsSetToleranceStandard(v){
   var s=resultsSetup();if(!s)return;
   s.toleranceStandard=v;
@@ -824,7 +928,13 @@ function resultsFromTag(from,confirmed,onConfirm){
     return "<span class='results-tag spec'>"+(from==="spec"?"From asset spec — confirm":"From asset record — confirm")+"</span>"+resultsBtn("bb bsm","Confirm",onConfirm);
   }
   if(from==="last")return "<span class='results-tag'>From last certificate</span>";
+  if(from==="requirement")return "<span class='results-tag ok'>"+esc(resultsReqTagText(resultsSetup()&&resultsSetup().requirement)||"From the requirement on file")+"</span>";
   return "";
+}
+function resultsReqSaveHtml(s){
+  if(!resultsAssetReqFields(s))return "";
+  if(resultsUi().reqSaving)return "<div class='results-dim'>Saving on the asset…</div>";
+  return resultsBtn("bw bsm","Save for this asset","resultsSaveReqForAsset()")+"<div class='results-dim'>Keeps this tolerance on the asset in Zoho so the next visit starts from it.</div>";
 }
 function resultsHtmlSetup(d){
   var s=d.setup,ctx=resultsCtxFor(d.assetId),pk=A.resultsPicklists||{};
@@ -852,6 +962,8 @@ function resultsHtmlSetup(d){
   h+="<label class='lbl' for='results-tol-basis'>Basis</label>"+resultsSelectHtml("results-tol-basis",[{actual:"Span",display:"Span"},{actual:"Reading",display:"Reading"}],t.basis,"resultsEditToleranceBasis(this.value)","Choose basis");
   h+="<div class='results-fromline'>"+resultsFromTag(t.pctFrom==="spec"||t.basisFrom==="spec"?"spec":t.pctFrom,t.confirmed,"resultsConfirmTolerance()")+"</div>";
   h+="<div id='results-mm-accuracy' class='results-mm'>"+esc(mm.accuracy||"")+"</div>";
+  var reqMm=resultsReqMismatch(s);
+  if(reqMm)h+="<div class='results-mm'>"+esc(reqMm)+"</div>";
   if(isCust){
     h+="<label class='lbl' for='results-tol-src'>Who gave it (name or document)</label>";
     h+="<input id='results-tol-src' type='text' class='results-input' value='"+resultsQ(t.source)+"' oninput='resultsEditToleranceSource(this.value)'/>";
@@ -859,6 +971,7 @@ function resultsHtmlSetup(d){
     h+="<label class='lbl' for='results-cust-notes'>Customer Notes line (kept for the Finish screen)</label>";
     h+="<textarea id='results-cust-notes' class='results-input' rows='2' oninput=\"resultsEditField('customerNotesLine',this.value)\">"+esc(s.customerNotesLine||"")+"</textarea>";
   }
+  h+="<div id='results-req-save'>"+resultsReqSaveHtml(s)+"</div>";
   h+="</div>";
   // Specs
   h+="<div class='card'><div class='results-h'>Specs</div>";
@@ -909,6 +1022,7 @@ function resultsRefreshDerived(){
   var s=d.setup,mm=resultsSetupMismatches(s,resultsCtxFor(d.assetId).specs);
   ["accuracy","unit","division","span"].forEach(function(k){var n=el("results-mm-"+k);if(n)n.textContent=mm[k]||"";});
   var cmp=el("results-tol-compare");if(cmp)cmp.textContent=resultsToleranceCompareText(s);
+  var rs=el("results-req-save");if(rs)rs.innerHTML=resultsReqSaveHtml(s);
   var why=resultsStartBlockers(s),b=el("results-start-btn"),w=el("results-start-why");
   if(b)b.disabled=!!why.length;
   if(w)w.innerHTML=resultsWhyHtml(why);
