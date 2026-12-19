@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="420";
+var FP_VERSION="421";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1227,7 +1227,7 @@ function el(id){return document.getElementById(id);}
 // admin sees everything; user sees only allowed tabs + settings groups. This hides UI to
 // prevent mistakes/clutter; it is not a hard security boundary (a determined user can bypass
 // via devtools). The Settings tab and Access card always stay reachable to avoid lockout.
-var RBAC_TAB_TOGGLES=[["deals","Deals"],["wo","WO"],["map","Map"],["capture","Capture"],["assets","Assets"],["results","Results"],["ia","IA"],["inbox","Inbox"],["report","Report"],["history","History"]];
+var RBAC_TAB_TOGGLES=[["deals","Deals"],["wo","WO"],["map","Map"],["notes","Notes"],["capture","Capture"],["assets","Assets"],["results","Results"],["ia","IA"],["inbox","Recordings (in Notes)"],["report","Report"],["history","History"]];
 var RBAC_ALL_TABS=["deals","wo","map","notes","capture","assets","results","ia","inbox","report","history","settings"];
 var RBAC_SETTINGS_GROUPS=[["technician","User / Technician"],["pending","Sync / Pending"],["zoho","Zoho + Save Behavior"],["help","Workflow Help"],["storage","Storage / History"],["troubleshooting","Troubleshooting"],["appearance","Appearance"],["plaud","Plaud / Inbox"],["keysync","Key Sync (Cloud)"],["apikeys","API Keys"],["appinfo","App Info"]];
 var RBAC_DEFAULT_USER_TABS={deals:1,wo:1,map:1,notes:1,capture:1,assets:1,ia:1,inbox:1,report:1,history:1};
@@ -1245,7 +1245,7 @@ function getUserPerms(){
   return {tabs:Object.assign({},RBAC_DEFAULT_USER_TABS),settings:Object.assign({},RBAC_DEFAULT_USER_SETTINGS),caps:Object.assign({},RBAC_DEFAULT_USER_CAPS)};
 }
 function saveUserPerms(p){try{localStorage.setItem("fp_perms",JSON.stringify(p));}catch(e){}}
-function isTabAllowed(tab){if(tab==="settings")return true;if(isAdmin())return true;return !!getUserPerms().tabs[tab];}
+function isTabAllowed(tab){if(tab==="settings")return true;if(isAdmin())return true;var t=getUserPerms().tabs;if(tab==="notes"&&t.inbox)return true;return !!t[tab];}
 function isSettingsGroupAllowed(key){if(isAdmin())return true;return !!getUserPerms().settings[key];}
 function isCapAllowed(cap){if(isAdmin())return true;return !!getUserPerms().caps[cap];}
 function requireCap(cap){if(isCapAllowed(cap))return true;showToast("This action is available to admins only",3500);return false;}
@@ -1370,6 +1370,8 @@ async function publishOrgPolicy(){
 }
 async function pullOrgPolicyManual(){return pullOrgPolicy({manual:true});}
 function go(n){
+  // The Inbox tab now lives inside Notes as its Recordings view (v421).
+  if(n==="inbox"){if(typeof N!=="undefined")N.view="rec";n="notes";}
   if(!isTabAllowed(n))n=firstAllowedTab();
   if(typeof saveAssetDraftNow==="function"&&typeof assetDraftHasWork==="function"&&assetDraftHasWork())saveAssetDraftNow();
   if(typeof saveCaptureDraftNow==="function"&&typeof captureDraftHasWork==="function"&&captureDraftHasWork())saveCaptureDraftNow();
@@ -1393,8 +1395,7 @@ function go(n){
   }
   if(n==="notes"&&typeof renderNotesTab==="function")renderNotesTab();
   if(n==="results"&&typeof renderResultsTab==="function")renderResultsTab();
-  if(n==="inbox"&&typeof renderInbox==="function"){renderInbox();startInboxPollIfNeeded();startPlaudAutoPullIfNeeded();}
-  if(n==="history"&&typeof renderHistory==="function")renderHistory();
+    if(n==="history"&&typeof renderHistory==="function")renderHistory();
   if(n==="map"&&typeof initAccountsMapTab==="function")initAccountsMapTab();
   if(n==="settings"){if(typeof updateStorageInfo==="function")updateStorageInfo();if(typeof renderCorrections==="function")renderCorrections();if(typeof setTechnicianUI==="function")setTechnicianUI();if(typeof renderPendingUploads==="function")renderPendingUploads();if(typeof renderPendingAi==="function")renderPendingAi();if(typeof renderPlaudSettingsUI==="function")renderPlaudSettingsUI();if(typeof checkZohoProxyDeploy==="function")checkZohoProxyDeploy(true);}
   if(typeof installAutoAdvanceAll==="function")installAutoAdvanceAll();
@@ -13233,7 +13234,7 @@ function renderInbox(){
   }
   if(st)st.textContent=items.length?items.length+" inbox item"+(items.length!==1?"s":""):"No recordings yet — pull from Plaud, upload audio, or add a manual note.";
   if(!box)return;
-  if(!items.length){box.innerHTML="<div class='empty'><div class='e-icon'>&#128236;</div><div class='e-title'>Inbox Empty</div><div class='e-sub'>Plaud calls and unassigned voice land here</div></div>";return;}
+  if(!items.length){box.innerHTML="<div class='empty'><div class='e-icon'>&#128236;</div><div class='e-title'>No Recordings</div><div class='e-sub'>Plaud calls and unassigned voice land here</div></div>";return;}
   box.innerHTML=items.map(function(item){
     var ds=new Date(item.created).toLocaleString();
     var dealLine=item.dealId?(esc(item.accountName||"")+" — "+esc(item.dealName||"Deal")):"<span style='color:#92400e'>No deal linked</span>";
@@ -13257,6 +13258,7 @@ function renderInbox(){
       (item.dealId||!A.sel?"":"<button class='bb bsm' onclick='linkInboxToActiveDeal(\""+esc(item.id)+"\")'>Use Active Deal</button>")+
       (transcript?"<button class='bs bsm' onclick='generateInboxSummary(\""+esc(item.id)+"\")'>Generate Summary</button>":"")+
       inboxSaveButtonHtml(item,transcript)+
+      "<button class='bg bsm' onclick='notesFromInbox(\""+esc(item.id)+"\")'>"+(item.noteId?"Open Note":"Make a Note")+"</button>"+
       "<button class='bd bsm' onclick='deleteInboxItem(\""+esc(item.id)+"\")'>Remove</button>"+
       "</div></div></div>";
   }).join("");
@@ -13271,7 +13273,7 @@ function addInboxManualNote(){
   var dealFields=inboxDealFieldsFromSel();
   items.push({id:id,created:new Date().toISOString(),source:"manual",status:dealFields.status,title:title.trim()||"Manual note",transcript:transcript.trim(),filename:"",dealId:dealFields.dealId,dealName:dealFields.dealName,accountName:dealFields.accountName,summary:"",error:""});
   saveInboxItems(items);
-  showToast(dealFields.dealId?"Manual note added and linked to active deal":"Manual note added to Inbox",2500);
+  showToast(dealFields.dealId?"Manual note added and linked to active deal":"Manual note added to Recordings",2500);
   go("inbox");
 }
 async function inboxAudioSelected(input){
