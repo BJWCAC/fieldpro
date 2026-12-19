@@ -458,22 +458,48 @@ function capPhotoMenu(pid){
 // ---- PDF / Email / Cliq: pick sections and photos, put them in order, then send ----
 // Customer copy leaves out Parts (internal) and internal photos, and runs through the same
 // customer-copy filter as CapStone's reports (buildPDF / customerSafeText).
-var NS={copy:"customer",secs:{},order:[],on:{}};
+var NS={from:"note",copy:"customer",secs:{},order:[],on:{}};
 function notesDealObj(n){
   var d=(n.dealId&&(A.deals||[]).filter(function(x){return String(x.id)===String(n.dealId);})[0])||null;
   return d||(n.dealId?{id:n.dealId,Deal_Name:n.dealName||"",Account_Name:n.account||""}:null);
 }
-function notesSharePop(){
-  var n=notesCurrent();if(!n)return;
-  var secs=notesSections(n.text).filter(function(x){return x.body;});
+// Where the picker's sections and photos come from: the open note, or Capture (its report once
+// generated, else its notes and numbered sections, plus Capture's photos).
+function notesReportSections(text){
+  var out=[],cur=null;
+  String(text||"").split("\n").forEach(function(l){var m=l.trim().match(/^#{1,3}\s+(.+)$/);
+    if(m){cur={name:m[1].trim(),lines:[]};out.push(cur);return;}
+    if(!cur){cur={name:"Report",lines:[]};out.push(cur);}cur.lines.push(l);});
+  return out.map(function(x){return{name:x.name,body:x.lines.join("\n").trim(),internal:false};}).filter(function(x){return x.body;});
+}
+function notesShareSrc(){
+  if(NS.from==="capture"){
+    var d=A.sel||null,secs;
+    if(String(A.report||"").trim())secs=notesReportSections(A.report);
+    else{secs=[];var v=typeof getVoiceNotesValue==="function"?String(getVoiceNotesValue()||"").trim():"";if(v)secs.push({name:"Notes",body:v,internal:false});
+      SEC_IDS.forEach(function(id,i){var e=el(id),b=e?String(e.value||"").trim():"";if(b)secs.push({name:SEC_LABELS[i].replace(/^\d+\.\s*/,""),body:b,internal:false});});}
+    var ph=(A.reportPhotos&&A.reportPhotos.length?A.reportPhotos:A.photos)||[];
+    return{title:d&&d.Deal_Name||"Capture",secs:secs,photos:ph,deal:d,nameFor:d&&d.Account_Name||"Capture"};
+  }
+  var n=notesCurrent();if(!n)return null;
+  return{title:n.title||"Field note",secs:notesSections(n.text).filter(function(x){return x.body;}),photos:n.photos||[],deal:notesDealObj(n),nameFor:n.title||"Note"};
+}
+function capSharePop(){
+  if(!A.photos.length&&!String(A.report||"").trim()&&!SEC_IDS.some(function(id){var e=el(id);return e&&String(e.value||"").trim();})&&!(typeof getVoiceNotesValue==="function"&&String(getVoiceNotesValue()||"").trim())){showToast("Add notes or photos first",3000);return;}
+  NS.from="capture";N.src="capture";notesSharePop(true);
+}
+function notesSharePop(keepFrom){
+  if(!keepFrom){NS.from="note";N.src=null;}
+  var src=notesShareSrc();if(!src)return;
+  var secs=src.secs;
   NS.secs={};secs.forEach(function(x,i){NS.secs[i]=!x.internal;});
-  NS.order=(n.photos||[]).map(function(p){return p.id;});NS.on={};(n.photos||[]).forEach(function(p){NS.on[p.id]=!p.internal;});
+  NS.order=src.photos.map(function(p){return p.id;});NS.on={};src.photos.forEach(function(p){NS.on[p.id]=!p.internal;});
   notesShareRender();
 }
 function notesShareRender(){
-  var n=notesCurrent();if(!n)return;var cust=NS.copy==="customer";
-  var secs=notesSections(n.text).filter(function(x){return x.body;});
-  var byId={};(n.photos||[]).forEach(function(p,i){byId[p.id]={p:p,k:i+1};});
+  var src=notesShareSrc();if(!src)return;var cust=NS.copy==="customer";
+  var secs=src.secs;
+  var byId={};src.photos.forEach(function(p,i){byId[p.id]={p:p,k:i+1};});
   var h="<div style='font-family:Barlow Condensed,sans-serif;font-size:18px;font-weight:800;margin-bottom:8px'>PDF / Email / Cliq</div>"+
     "<div class='g2' style='margin-bottom:10px'><button class='"+(cust?"bp":"bg")+" bsm' data-ns='cust'>CUSTOMER COPY</button><button class='"+(cust?"bg":"bp")+" bsm' data-ns='int'>INTERNAL COPY</button></div>"+
     (cust?"<div style='font-size:11px;color:var(--dim);margin-bottom:8px'>Customer copy leaves out Parts, internal photos, and model / serial numbers.</div>":"<div style='font-size:11px;color:var(--red);margin-bottom:8px'>Internal copy keeps everything. Don't send it to a customer.</div>")+
@@ -507,15 +533,15 @@ function notesShareRender(){
 }
 // What goes out, already filtered for a customer copy.
 function notesSharePick(){
-  var n=notesCurrent(),cust=NS.copy==="customer",deal=notesDealObj(n);
-  var secs=notesSections(n.text).filter(function(x){return x.body;}).filter(function(x,i){return NS.secs[i]&&!(cust&&x.internal);});
+  var src=notesShareSrc(),n={title:src.nameFor},cust=NS.copy==="customer",deal=src.deal;
+  var secs=src.secs.filter(function(x,i){return NS.secs[i]&&!(cust&&x.internal);});
   var raw=secs.map(function(x){return(x.name==="My notes"?"":"## "+x.name+"\n")+x.body;}).join("\n\n");
-  var byId={};(n.photos||[]).forEach(function(p){byId[p.id]=p;});
+  var byId={};src.photos.forEach(function(p){byId[p.id]=p;});
   var photos=NS.order.map(function(id){return byId[id];}).filter(function(p){return p&&NS.on[p.id]&&!(cust&&p.internal);});
   var label=cust?"Customer Copy":"Internal Copy";
   var keep=cust&&typeof customerCopyKeepTokens==="function"?customerCopyKeepTokens(deal&&deal.Deal_Name,raw,deal&&deal.Account_Name):null;
   var text=cust&&typeof customerSafeText==="function"?customerSafeText(raw,keep):raw;
-  var subject=(deal&&deal.Deal_Name)||n.title||"Field note";
+  var subject=(deal&&deal.Deal_Name)||src.title;
   if(cust&&deal&&deal.Deal_Name&&typeof customerSafeDealName==="function")subject=customerSafeDealName(deal.Deal_Name,raw,deal.Account_Name)||subject;
   return{n:n,deal:deal,cust:cust,label:label,raw:raw,text:text,keep:keep,photos:photos,subject:subject};
 }

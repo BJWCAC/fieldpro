@@ -54,5 +54,7 @@ ok(ctx.notesSections("Summarize:\nx").every(function(x){return x.name!=="My note
   ok(pk.photos.length===1&&pk.photos[0].id==="pa","customer copy leaves out internal photos");
   vm.runInContext("NS.copy='internal';",ctx);pk=vm.runInContext("notesSharePick()",ctx);
   ok(/S\/N 99/.test(pk.text)&&pk.photos.map(function(p){return p.id;}).join()==="pb,pa","internal copy keeps everything, in the picked order");
+  var rs=ctx.notesReportSections("Intro line\n## Summary\nAll good\n\n## Recommendations\n- Replace rings\n## Empty\n");
+  ok(rs.map(function(x){return x.name;}).join("|")==="Report|Summary|Recommendations","report split into its headings, empty ones dropped");
   console.log(pass+" passed, "+fail+" failed");process.exit(fail?1:0);
 })();
