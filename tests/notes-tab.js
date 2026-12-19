@@ -32,5 +32,16 @@ ok(ctx.notesSections("Summarize:\nx").every(function(x){return x.name!=="My note
   ok(f.deal&&f.deal.id==="9"&&f.deal.Account_Name==="Acme","deal carried");
   ok(f.photos.length===2&&f.photos[0].mine==="mine"&&f.photos[0].combined==="comb"&&f.photos[1].internal===true,"photos carried with notes and internal flag");
   ok(f.sections.filter(function(x){return x.internal;}).length===1,"internal section flagged");
+  // A recording becomes a note once: transcript is the note, summary its own section, deal carried.
+  var inbox=[{id:"i1",title:"Call",transcript:"Meter reads high",summary:"- Reads high",dealId:"7",dealName:"Job - 2",accountName:"Acme"}];
+  ctx.getInboxItems=function(){return JSON.parse(JSON.stringify(inbox));};ctx.saveInboxItems=function(x){inbox=x;};
+  ctx.renderNotesTab=function(){};ctx.N.view="rec";
+  vm.runInContext("notesFromInbox('i1')",ctx);
+  var made=ctx.notesLoad().filter(function(x){return x.fromInbox==="i1";});
+  ok(made.length===1&&made[0].title==="Call"&&made[0].dealId==="7"&&made[0].account==="Acme","recording made into a linked note");
+  ok(ctx.notesSections(made[0].text).map(function(x){return x.name;}).join("|")==="My notes|Summarize","transcript and summary sections");
+  ok(inbox[0].noteId===made[0].id&&ctx.N.view==="notes","recording remembers its note");
+  vm.runInContext("notesFromInbox('i1')",ctx);
+  ok(ctx.notesLoad().filter(function(x){return x.fromInbox==="i1";}).length===1,"second tap opens the same note");
   console.log(pass+" passed, "+fail+" failed");process.exit(fail?1:0);
 })();

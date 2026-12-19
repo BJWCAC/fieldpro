@@ -15,7 +15,7 @@ var NOTES_AI=[
   ["parts","Parts to order","List every part, material or tool that needs ordering or bringing, one per line starting with \"- \". If none are mentioned, reply \"No parts mentioned.\""],
   ["next","Next steps","List the next steps and follow-ups, one per line starting with \"- \"."]
 ];
-var N={cur:null,fold:{},photos:{},lp:null,lpFired:false};
+var N={view:"notes",cur:null,fold:{},photos:{},lp:null,lpFired:false};
 
 function notesEsc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
 function notesLoad(){try{var a=JSON.parse(localStorage.getItem(NOTES_KEY)||"[]");return Array.isArray(a)?a:[];}catch(e){return[];}}
@@ -46,8 +46,45 @@ function notesAddSection(n,head,body){
 }
 
 // ---- rendering ----
-function renderNotesTab(){N.src=null;if(N.cur&&notesCurrent())renderNoteEditor();else{N.cur=null;renderNotesList();}}
+function notesRecAllowed(){return typeof isTabAllowed!=="function"||isTabAllowed("inbox");}
+function notesRecCount(){try{return getInboxItems().filter(function(i){return !i.dealId&&i.status!=="synced";}).length;}catch(e){return 0;}}
+// Which screen of the Notes tab shows: the list (with the Notes / Recordings switch), one note, or Recordings.
+function notesPaneMode(mode){
+  var sw=el("notes-switch"),body=el("notes-body"),rec=el("notes-rec");
+  if(body)body.style.display=mode==="rec"?"none":"";
+  if(rec)rec.style.display=mode==="rec"?"":"none";
+  if(!sw)return;
+  if(mode==="editor"||!notesRecAllowed()){sw.innerHTML="";return;}
+  var c=notesRecCount();
+  sw.innerHTML="<div class='g2' style='margin-bottom:10px'>"+
+    "<button class='"+(mode==="rec"?"bg":"bp")+"' onclick='notesShowView(\"notes\")'>NOTES</button>"+
+    "<button class='"+(mode==="rec"?"bp":"bg")+"' onclick='notesShowView(\"rec\")'>RECORDINGS"+(c?" ("+c+")":"")+"</button></div>";
+}
+function notesShowView(v){N.view=v;if(v==="notes")N.cur=null;renderNotesTab();}
+function renderNotesTab(){
+  N.src=null;
+  if(N.view==="rec"&&notesRecAllowed()){
+    notesPaneMode("rec");
+    if(typeof renderInbox==="function"){renderInbox();if(typeof startInboxPollIfNeeded==="function")startInboxPollIfNeeded();if(typeof startPlaudAutoPullIfNeeded==="function")startPlaudAutoPullIfNeeded();}
+    return;
+  }
+  N.view="notes";
+  if(N.cur&&notesCurrent())renderNoteEditor();else{N.cur=null;renderNotesList();}
+}
+// A recording (Plaud, uploaded audio, or a manual note) becomes a note: its transcript is the note, its summary a section.
+function notesFromInbox(id){
+  var items=getInboxItems(),it=items.filter(function(x){return x.id===id;})[0];if(!it)return;
+  if(it.noteId&&notesLoad().some(function(n){return n.id===it.noteId;})){N.view="notes";N.cur=it.noteId;N.fold={};renderNotesTab();return;}
+  var n={id:"n"+Date.now(),created:Date.now(),updated:Date.now(),title:String(it.title||it.filename||"Recording"),text:String(it.transcript||"").trim(),photos:[],
+    dealId:it.dealId||null,dealName:it.dealName||"",account:it.accountName||"",fromInbox:it.id};
+  if(String(it.summary||"").trim())notesAddSection(n,"Summarize:",String(it.summary).trim());
+  if(!n.text.trim()){showToast("This recording has no transcript yet",3500);return;}
+  notesPut(n);it.noteId=n.id;
+  try{saveInboxItems(items);}catch(e){}
+  N.view="notes";N.cur=n.id;N.fold={};renderNotesTab();showToast("Note made from the recording",2500);
+}
 function renderNotesList(){
+  notesPaneMode("list");
   var box=el("notes-body");if(!box)return;
   var q=((el("notes-search")||{}).value||"").toLowerCase();
   var list=notesLoad().filter(function(n){return !q||((n.title||"")+" "+(n.text||"")+" "+(n.account||"")+" "+(n.dealName||"")).toLowerCase().indexOf(q)>=0;});
@@ -73,6 +110,7 @@ function notesOpen(id){N.cur=id;N.fold={};renderNoteEditor();}
 function notesBack(){N.cur=null;renderNotesList();}
 function notesFoldState(i){return N.fold[i]||"mid";}
 function renderNoteEditor(){
+  notesPaneMode("editor");
   var n=notesCurrent(),box=el("notes-body");if(!n||!box)return;
   var secs=notesSections(n.text,true);if(!secs.length)secs=[{head:null,name:"My notes",body:""}];
   var many=secs.length>1;
