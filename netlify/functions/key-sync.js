@@ -193,6 +193,38 @@ async function handlePull(data) {
   });
 }
 
+// ---- Notes backup ----
+// The Notes tab's notes (text and photo notes, not photo bytes), encrypted with the
+// same passphrase, in their own record so a notes backup never touches the keys record.
+var NOTES_MAX_BYTES = 4 * 1024 * 1024;
+function notesKey(technician) { return technicianKey(technician) + "-notes"; }
+async function handleNotesPush(data) {
+  var technician = String(data.technician || "").trim();
+  var passphrase = String(data.passphrase || "");
+  if (!technician) return json(400, { ok: false, error: "technician is required" });
+  if (passphrase.length < 4) return json(400, { ok: false, error: "passphrase must be at least 4 characters" });
+  if (!Array.isArray(data.notes)) return json(400, { ok: false, error: "notes list is required" });
+  var size = Buffer.byteLength(JSON.stringify(data.notes), "utf8");
+  if (size > NOTES_MAX_BYTES) return json(413, { ok: false, error: "notes backup is too large" });
+  var enc = encryptSettings(passphrase, { notes: data.notes });
+  var record = { v: 1, technician: technician, salt: enc.salt, iv: enc.iv, tag: enc.tag, data: enc.data,
+    count: data.notes.length, device: String(data.device || "").slice(0, 120), updatedAt: new Date().toISOString() };
+  await storeSet(notesKey(technician), record);
+  return json(200, { ok: true, updatedAt: record.updatedAt, count: record.count });
+}
+async function handleNotesPull(data) {
+  var technician = String(data.technician || "").trim();
+  var passphrase = String(data.passphrase || "");
+  if (!technician) return json(400, { ok: false, error: "technician is required" });
+  if (!passphrase) return json(400, { ok: false, error: "passphrase is required" });
+  var record = await storeGet(notesKey(technician));
+  if (!record) return json(200, { ok: true, found: false });
+  var payload;
+  try { payload = decryptSettings(passphrase, record); }
+  catch (e) { return json(403, { ok: false, error: "Wrong passphrase for " + technician }); }
+  return json(200, { ok: true, found: true, notes: Array.isArray(payload.notes) ? payload.notes : [], updatedAt: record.updatedAt || null, device: record.device || "" });
+}
+
 // ---- Org role policy (Phase 2) ----
 // One org-wide policy document (which tabs/settings/capabilities a user role gets,
 // the shared admin PIN hash, and the default role). Writes require a publish
@@ -277,6 +309,8 @@ exports.handler = async function (event) {
   try {
     if (action === "push") return await handlePush(data);
     if (action === "pull") return await handlePull(data);
+    if (action === "notes_push") return await handleNotesPush(data);
+    if (action === "notes_pull") return await handleNotesPull(data);
     if (action === "status") return await handleStatus(data);
     if (action === "policy_push") return await handlePolicyPush(data);
     if (action === "policy_pull") return await handlePolicyPull(data);

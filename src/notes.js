@@ -19,7 +19,7 @@ var N={view:"notes",cur:null,fold:{},photos:{},lp:null,lpFired:false};
 
 function notesEsc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
 function notesLoad(){try{var a=JSON.parse(localStorage.getItem(NOTES_KEY)||"[]");return Array.isArray(a)?a:[];}catch(e){return[];}}
-function notesSaveAll(list){try{localStorage.setItem(NOTES_KEY,JSON.stringify(list));return true;}catch(e){showToast("Phone storage is full — free space in Settings",5000);return false;}}
+function notesSaveAll(list){try{localStorage.setItem(NOTES_KEY,JSON.stringify(list));}catch(e){showToast("Phone storage is full — free space in Settings",5000);return false;}notesScheduleBackup();return true;}
 function notesGet(id){return notesLoad().filter(function(n){return n.id===id;})[0]||null;}
 function notesPut(n){n.updated=Date.now();var list=notesLoad().filter(function(x){return x.id!==n.id;});list.unshift(n);notesSaveAll(list);}
 function notesCurrent(){return N.cur?notesGet(N.cur):null;}
@@ -90,6 +90,8 @@ function renderNotesList(){
   var list=notesLoad().filter(function(n){return !q||((n.title||"")+" "+(n.text||"")+" "+(n.account||"")+" "+(n.dealName||"")).toLowerCase().indexOf(q)>=0;});
   var h="<div style='display:flex;gap:8px;align-items:center;margin-bottom:10px'><input type='text' id='notes-search' placeholder='Search notes...' value='"+notesEsc(q)+"' oninput='renderNotesList();var s=el(\"notes-search\");if(s){s.focus();s.setSelectionRange(s.value.length,s.value.length);}' style='flex:1'/>"+
     "<button class='bp' onclick='notesNew()' style='white-space:nowrap'>+ NEW NOTE</button></div>";
+  h+="<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px'><div style='font-size:11px;color:var(--dim);flex:1'>"+notesEsc(notesBackupLine())+"</div><button class='bg bsm' onclick='notesBackupPop()'>BACKUP</button></div>";
+  notesAutoRestoreOnce();
   if(!list.length)h+="<div class='empty'><div class='e-sub'>"+(q?"No notes match":"Quick notes for the job site. Tap + NEW NOTE, type or dictate, add photos, then start a Capture from it when you're ready.")+"</div></div>";
   list.forEach(function(n){
     var prev=String(n.text||"").replace(/\s+/g," ").slice(0,140);
@@ -574,3 +576,104 @@ async function notesShareGo(a){
   if(file&&navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:o.subject,text:o.subject});return;}catch(e){if(e&&e.name==="AbortError")return;}}
   r.doc.save(r.name);showToast("Sharing isn't available here, so the PDF was saved instead",5000);
 }
+
+// ---- Backups: automatic (cloud, encrypted, notes text) and manual (file, with photos) ----
+// The cloud copy uses Key Sync's technician + passphrase (Settings → Key Sync) and its own
+// record; photo bytes are too big for it, so the backup file is the way to keep photos.
+var NB={t:null,busy:false,restoreTried:false};
+function notesBackupCreds(){
+  var tech=typeof currentTechnicianName==="function"?currentTechnicianName():"";
+  var pass=typeof getSyncPassphrase==="function"?getSyncPassphrase():"";
+  return tech&&pass.length>=4?{tech:tech,pass:pass}:null;
+}
+function notesBackupLine(){
+  var at=0,err="";try{at=+localStorage.getItem("fp_notes_backup_at")||0;err=localStorage.getItem("fp_notes_backup_err")||"";}catch(e){}
+  if(!notesBackupCreds())return "Automatic backup is off: pick your technician and save a sync passphrase in Settings → Key Sync.";
+  if(err)return "Automatic backup didn't go through ("+err+"). It will retry.";
+  return at?"Backed up automatically "+new Date(at).toLocaleString():"Automatic backup is on.";
+}
+function notesScheduleBackup(){
+  if(NB.t)clearTimeout(NB.t);
+  NB.t=setTimeout(function(){NB.t=null;notesBackupPush(false);},15000);
+}
+async function notesBackupPush(manual){
+  var c=notesBackupCreds();
+  if(!c){if(manual)showToast("Pick your technician and save a sync passphrase in Settings → Key Sync first",6000);return false;}
+  if(NB.busy){if(!manual)notesScheduleBackup();return false;}
+  NB.busy=true;
+  try{
+    var r=await fetchWithTimeout(keySyncUrl(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"notes_push",technician:c.tech,passphrase:c.pass,notes:notesLoad(),device:typeof syncDeviceLabel==="function"?syncDeviceLabel():""})},30000);
+    var d={};try{d=JSON.parse(await r.text());}catch(e){}
+    if(!r.ok||!d.ok)throw new Error(d.error||("error "+r.status));
+    try{localStorage.setItem("fp_notes_backup_at",String(Date.now()));localStorage.removeItem("fp_notes_backup_err");}catch(e){}
+    if(manual)showToast("Notes backed up ("+(d.count||0)+")",3000);
+    return true;
+  }catch(e){
+    try{localStorage.setItem("fp_notes_backup_err",String(e&&e.message||"no signal").slice(0,80));}catch(e2){}
+    if(manual)showToast("Backup didn't go through: "+(e&&e.message||"no signal"),5000);else setTimeout(notesScheduleBackup,60000);
+    return false;
+  }finally{NB.busy=false;}
+}
+// Adds notes the phone doesn't have, and takes the newer copy of a note it does have.
+function notesMergeIn(incoming){
+  var list=notesLoad(),byId={},added=0,updated=0;list.forEach(function(n){byId[n.id]=n;});
+  (incoming||[]).forEach(function(n){if(!n||!n.id)return;var cur=byId[n.id];
+    if(!cur){list.push(n);added++;}else if((+n.updated||0)>(+cur.updated||0)){list[list.indexOf(cur)]=n;updated++;}});
+  list.sort(function(a,b){return(+b.updated||0)-(+a.updated||0);});
+  if(added||updated)notesSaveAll(list);
+  return{added:added,updated:updated};
+}
+async function notesBackupPull(manual){
+  var c=notesBackupCreds();
+  if(!c){if(manual)showToast("Pick your technician and save a sync passphrase in Settings → Key Sync first",6000);return null;}
+  try{
+    var r=await fetchWithTimeout(keySyncUrl(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"notes_pull",technician:c.tech,passphrase:c.pass})},30000);
+    var d={};try{d=JSON.parse(await r.text());}catch(e){}
+    if(!r.ok||!d.ok)throw new Error(d.error||("error "+r.status));
+    if(!d.found){if(manual)showToast("No notes backup found for "+c.tech,4000);return{added:0,updated:0};}
+    var m=notesMergeIn(d.notes);
+    if(manual||m.added)showToast(m.added||m.updated?"Restored "+m.added+" note"+(m.added===1?"":"s")+(m.updated?", updated "+m.updated:""):"Nothing new in the backup",4000);
+    if(m.added||m.updated)renderNotesTab();
+    return m;
+  }catch(e){if(manual)showToast("Restore didn't go through: "+(e&&e.message||"no signal"),5000);return null;}
+}
+// A phone with no notes at all (new phone, cleared browser) pulls them back once on its own.
+function notesAutoRestoreOnce(){
+  if(NB.restoreTried)return;NB.restoreTried=true;
+  if(notesLoad().length||!notesBackupCreds())return;
+  setTimeout(function(){notesBackupPull(false);},500);
+}
+async function notesBackupFile(){
+  showToast("Making the backup file...",15000);
+  var list=notesLoad(),ids=[];list.forEach(function(n){(n.photos||[]).forEach(function(p){ids.push(p.id);});});
+  var photos={};try{photos=ids.length?await fpIdbGetPhotos(ids):{};}catch(e){}
+  var data={format:"capstone-notes-backup",version:1,savedAt:new Date().toISOString(),notes:list,photos:photos};
+  var blob=new Blob([JSON.stringify(data)],{type:"application/json"});
+  var name="CapStone notes backup "+new Date().toISOString().slice(0,10)+".json";
+  var u=URL.createObjectURL(blob),l=document.createElement("a");l.href=u;l.download=name;document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u);},5000);
+  try{localStorage.setItem("fp_notes_file_at",String(Date.now()));}catch(e){}
+  showToast("Saved "+list.length+" notes and "+Object.keys(photos).length+" photos to Downloads",4000);
+}
+async function notesRestoreFile(input){
+  var file=input&&input.files&&input.files[0];if(input)input.value="";if(!file)return;
+  var d=null;try{d=JSON.parse(await file.text());}catch(e){}
+  if(!d||d.format!=="capstone-notes-backup"||!Array.isArray(d.notes)){showToast("That isn't a CapStone notes backup file",4000);return;}
+  var ph=d.photos&&typeof d.photos==="object"?Object.keys(d.photos).filter(function(k){return /^data:image\//.test(String(d.photos[k]||""));}).map(function(k){return{id:k,display:d.photos[k]};}):[];
+  if(ph.length){try{await fpIdbPutPhotos(ph);}catch(e){}}
+  var m=notesMergeIn(d.notes);renderNotesTab();
+  showToast("Restored "+m.added+" note"+(m.added===1?"":"s")+(m.updated?", updated "+m.updated:"")+(ph.length?", "+ph.length+" photos":""),5000);
+}
+function notesBackupPop(){
+  var fileAt=0;try{fileAt=+localStorage.getItem("fp_notes_file_at")||0;}catch(e){}
+  notesModal("<div style='font-family:Barlow Condensed,sans-serif;font-size:18px;font-weight:800;margin-bottom:6px'>Back up notes</div>"+
+    "<div style='font-size:12px;color:var(--dim);margin-bottom:10px'>"+notesEsc(notesBackupLine())+" The automatic backup keeps the text of every note. The backup file also keeps the photos"+(fileAt?" (last saved "+notesEsc(new Date(fileAt).toLocaleDateString())+")":"")+".</div>"+
+    "<div style='display:flex;flex-direction:column;gap:6px'>"+
+    "<button class='bp' onclick='notesCloseModal();notesBackupFile()'>SAVE BACKUP FILE WITH PHOTOS</button>"+
+    "<button class='bg' onclick='notesCloseModal();notesBackupPush(true)'>BACK UP TEXT NOW</button>"+
+    "<button class='bg' onclick='notesCloseModal();notesBackupPull(true)'>RESTORE FROM AUTOMATIC BACKUP</button>"+
+    "<label class='bg' style='text-align:center;cursor:pointer;padding:9px 16px'>RESTORE FROM A BACKUP FILE<input type='file' accept='application/json,.json' style='display:none' onchange='notesCloseModal();notesRestoreFile(this)'></label>"+
+    "<button class='bg bsm' onclick='notesCloseModal()'>CANCEL</button></div>"+
+    "<div style='font-size:11px;color:var(--dim);margin-top:8px'>Restoring only adds notes this phone doesn't have, or a newer copy of one it does. It never deletes notes.</div>");
+}
+// Ask Chrome to keep CapStone's storage (notes, photos, drafts) instead of clearing it when space is low.
+(function(){try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persisted().then(function(p){if(!p)navigator.storage.persist();}).catch(function(){});}catch(e){}})();
