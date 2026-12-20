@@ -6,8 +6,8 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 
 ```text
 Last updated: 2026-12-19
-Current live version: v424
-Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=424
+Current live version: v425
+Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=425
 ```
 
 ---
@@ -36,7 +36,7 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
-| v424 | — | **Day mode: Notes buttons readable.** In day mode the Notes tab's PDF / EMAIL / CLIQ and SAVE NOTE TO ZOHO DEAL buttons (and the other neutral buttons in Notes, its pop-up menus, and Capture's PDF / Email / Cliq button) showed as navy boxes with dark text. They now use the white neutral button like the rest of day mode. Field report (2026-12-20). |
+| v425 | — | **Day mode: Notes buttons readable.** In day mode the Notes tab's PDF / EMAIL / CLIQ and SAVE NOTE TO ZOHO DEAL buttons (and the other neutral buttons in Notes, its pop-up menus, and Capture's PDF / Email / Cliq button) showed as navy boxes with dark text. They now use the white neutral button like the rest of day mode. Field report (2026-12-20). |
 | v423 | — | **Capture: PDF / Email / Cliq.** The Notes picker now also opens from Capture (button under the photos): sections come from the generated report (its `##` headings) or, before a report exists, from the voice notes and the numbered sections that have text; photos are the report photos or Capture photos, tick and reorder. Same Customer / Internal copy rules and share options as v422. |
 | v422 | — | **Notes: PDF / Email / Cliq.** A note's new PDF / EMAIL / CLIQ button picks sections and photos (tick, reorder with arrows) and a Customer or Internal copy, then: share a PDF built by `buildPDF()` (same letterhead and customer-copy filter as reports) through Android's share list (Zoho Mail, Gmail, Zoho Cliq, text), save the PDF, share the photos with their notes printed on them plus the text, or email the text only (`mailto:`). Subject is the deal name. Customer copy leaves out Parts (internal) and internal photos even if ticked, and runs text through `customerSafeText()`. No direct Zoho Mail / Cliq API yet (the proxy has neither); Android share covers both apps. |
 | v421 | — | **Inbox moved into Notes.** The Inbox tab is gone from the tab bar; its screen (Plaud pull, audio upload, manual notes, link to deal, summary, Save to Zoho) is now the **Recordings** view of the Notes tab, behind a NOTES / RECORDINGS switch, and the unlinked-recordings badge sits on the Notes tab. Each recording has **Make a Note** (transcript becomes the note, summary its own section, deal carried; a second tap opens the same note). `go("inbox")` opens Recordings; a user allowed Inbox can open Notes; Notes added to the per-user tab toggles. Brad's call (2026-12-19) to cut tab overlap; the separate Field Notes artifact is no longer being extended. |
