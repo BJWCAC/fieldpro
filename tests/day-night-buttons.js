@@ -16,6 +16,7 @@ check("day-mode card .bg rule is in styles.css",css.indexOf("body.light .card .b
 check("day-mode card .bg-lg rule is in styles.css",css.indexOf("body.light .card .bg-lg")>=0);
 check("day-mode History card .bg rule is in styles.css",css.indexOf("body.light .hist-card .bg:not(.on)")>=0);
 check("day-mode photo/video cards follow the parent card",css.indexOf("body.light .pcard{background:#fff")>=0||css.indexOf("body.light .pcard{background:#fff;")>=0);
+check("day-mode Notes tab and its menus use white buttons",css.indexOf("body.light #p-notes .bg-lg")>=0&&css.indexOf("body.light #notes-modal .bg:not(.on)")>=0&&css.indexOf("body.light #cap-share-btn")>=0);
 check("always-white Assets setup keeps the .bw treatment",css.indexOf(".asset-setup-card .bg:not(.on)")>=0);
 check("always-white Report cards keep the .bw treatment",css.indexOf("#p-report .card .bg:not(.on)")>=0);
 

@@ -390,3 +390,6 @@ body.light .hist-card{background:#fff}
 
 /* Capture photos: press and hold opens the CapStone menu, not the browser's image menu */
 .pcard img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+/* Day mode: Notes tab, its menus, and Capture's PDF / Email / Cliq button use the white neutral button, never the navy one (v424). */
+body.light #p-notes .bg:not(.on),body.light #p-notes .bg-lg,body.light #notes-modal .bg:not(.on),body.light #notes-modal .bg-lg,body.light #cap-share-btn{background:#fff;color:#2d6b60;border-color:#b2ddd6}
