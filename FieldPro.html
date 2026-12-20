@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=427"/>
+<link rel="stylesheet" href="src/styles.css?v=428"/>
 
 </head>
 <body autocomplete="off">
@@ -1061,6 +1061,12 @@
       <div><div style="font-size:14px;font-weight:500">Dark Mode</div></div>
     </div>
   </div>
+  <div class="card">
+    <div class="stitle">Tab Order</div>
+    <div style="font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:8px">Move a tab up to put it further left in the tab bar, down to put it further right. Saved on this device.</div>
+    <div id="tab-order-list" style="margin-bottom:10px"></div>
+    <button type="button" class="bg bfull" onclick="resetTabOrder()">Reset to standard order</button>
+  </div>
   <div class="settings-group-title" data-perm-group="plaud">Plaud / Inbox</div>
   <div class="card">
     <div class="stitle">Plaud Cloud Sync</div>
@@ -1270,11 +1276,12 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=427"></script>
-<script src="src/app.js?v=427"></script>
-<script src="src/results-setup.js?v=427"></script>
-<script src="src/notes.js?v=427"></script>
-<script src="src/backup.js?v=427"></script>
+<script src="src/accounts-map.js?v=428"></script>
+<script src="src/app.js?v=428"></script>
+<script src="src/results-setup.js?v=428"></script>
+<script src="src/notes.js?v=428"></script>
+<script src="src/backup.js?v=428"></script>
+<script src="src/tab-order.js?v=428"></script>
 
 </body>
 </html>

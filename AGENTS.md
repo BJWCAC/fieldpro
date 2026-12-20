@@ -5,7 +5,7 @@
 CapStone is a **static, dependency-free web app** plus optional Netlify serverless functions. There is no `package.json`, no build step, and no `node_modules` — Node.js (for `node --check`) and Python 3 are pre-installed, so the update script intentionally does nothing meaningful.
 
 ### Architecture
-- Frontend entry point: `FieldPro.html` (root). It loads `src/styles.css`, `src/accounts-map.js`, `src/app.js` (~425 KB, the bulk of the app), `src/results-setup.js` (Results tab screens 2–3), `src/notes.js` (Notes tab) and `src/backup.js` (Backup & Restore) via **relative** paths, so it must be served from the repository root, not a subdirectory.
+- Frontend entry point: `FieldPro.html` (root). It loads `src/styles.css`, `src/accounts-map.js`, `src/app.js` (~425 KB, the bulk of the app), `src/results-setup.js` (Results tab screens 2–3), `src/notes.js` (Notes tab), `src/backup.js` (Backup & Restore) and `src/tab-order.js` (Settings → Tab Order) via **relative** paths, so it must be served from the repository root, not a subdirectory.
 - Frontend uses CDN for jsPDF + Google Fonts (needs internet).
 - Backend: `netlify/functions/*.js` are Zoho CRM / WorkDrive / AssemblyAI / Plaud proxies. They use only Node built-ins (`https`), so there are still no installable deps.
 
@@ -47,6 +47,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 - `node tests/notes-tab.js` (plain Node script; required for any change to the Notes tab's section parsing, Claude-result sections, Parts (internal) handling, the note-to-capture file, or turning a recording into a note — `src/notes.js`)
 - `node tests/field-notes-import.js` (plain Node script; required for any change to the Field Notes hand-off — `fieldNotesCaptureToDraft()` / `importFieldNotesFile()`)
 - `node tests/results-storage.js` (plain Node script; required for any change to where or how the Results download is stored — IndexedDB `results_cache`, field slimming, failed-stage handling, boot cleanup of `fp_results_*`)
+- `node tests/tab-order.js` (plain Node script; required for any change to the per-device tab order — `src/tab-order.js`, `fp_tab_order`)
 - `git diff --check`
 
 ### Versioning gotcha
