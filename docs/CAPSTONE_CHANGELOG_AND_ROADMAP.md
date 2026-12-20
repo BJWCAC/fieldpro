@@ -6,8 +6,8 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 
 ```text
 Last updated: 2026-12-19
-Current live version: v426
-Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=426
+Current live version: v427
+Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=427
 ```
 
 ---
@@ -36,6 +36,7 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
+| v427 | — | **Backup & Restore for all of CapStone.** New Settings card and `src/backup.js`. Automatic: every minute and when the app goes to the background, each part that changed — Capture in progress, History, Recordings, and WO / Asset / IA / Results drafts — goes to Key Sync as its own encrypted record (`backup_push` / `backup_pull`), photo and video bytes stripped; a part that is empty on a phone is pulled back once at startup. Manual: a backup file with every part, the notes and every photo (keys, passwords and caches left out), Back up now, Restore from cloud, Restore from file. Restores only add what the phone is missing and never delete or overwrite. Videos are not in the file (too large). Brad's ask (2026-12-20). `tests/full-backup.js`. |
 | v426 | — | **Notes backup.** Notes are backed up automatically: 15 s after any change the text of every note (photo notes included, photo bytes not) goes to Key Sync as its own encrypted record (`notes_push` / `notes_pull`, same technician + passphrase, keys record untouched). A phone with no notes pulls them back once on its own. A BACKUP button on the Notes list saves a backup file with every photo, backs up now, or restores from the cloud or a file; restore only adds missing notes or takes a newer copy, never deletes. CapStone also asks Chrome for persistent storage so notes, photos and drafts are not cleared when space is low. Brad's ask (2026-12-20) after a scare where a note looked gone. `tests/notes-backup.js`. |
 | v425 | — | **Day mode: Notes buttons readable.** In day mode the Notes tab's PDF / EMAIL / CLIQ and SAVE NOTE TO ZOHO DEAL buttons (and the other neutral buttons in Notes, its pop-up menus, and Capture's PDF / Email / Cliq button) showed as navy boxes with dark text. They now use the white neutral button like the rest of day mode. Field report (2026-12-20). |
 | v423 | — | **Capture: PDF / Email / Cliq.** The Notes picker now also opens from Capture (button under the photos): sections come from the generated report (its `##` headings) or, before a report exists, from the voice notes and the numbered sections that have text; photos are the report photos or Capture photos, tick and reorder. Same Customer / Internal copy rules and share options as v422. |

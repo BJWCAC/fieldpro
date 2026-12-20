@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=426"/>
+<link rel="stylesheet" href="src/styles.css?v=427"/>
 
 </head>
 <body autocomplete="off">
@@ -1081,6 +1081,18 @@
     </div>
     <button type="button" class="bd bfull" onclick="clearPlaudConnection()">Disconnect Plaud</button>
   </div>
+  <div class="settings-group-title" data-perm-group="keysync">Backup &amp; Restore</div>
+  <div class="card">
+    <div class="stitle">Backup &amp; Restore</div>
+    <div style="font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:10px">Everything that lives only on this phone — Notes, the Capture in progress, History, Recordings, and WO / Asset / Results drafts — is backed up automatically to your encrypted cloud backup (same technician and passphrase as Key Sync). Photos and video are too big for that, so save a <strong>backup file</strong> now and then to keep them. Restoring only adds what this phone is missing; it never deletes anything.</div>
+    <div id="backup-status" style="font-size:12px;color:var(--dim);line-height:1.6;margin-bottom:10px"></div>
+    <button type="button" class="bp bfull" onclick="saveFullBackupFile()" style="margin-bottom:8px">Save backup file with photos</button>
+    <div class="g2" style="margin-bottom:8px">
+      <button type="button" class="bg bfull" onclick="backupNow()">Back up now</button>
+      <button type="button" class="bg bfull" onclick="restoreFromCloud()">Restore from cloud</button>
+    </div>
+    <label class="bg bfull" style="display:block;text-align:center;cursor:pointer">Restore from a backup file<input type="file" accept="application/json,.json" style="display:none" onchange="restoreFullBackupFile(this)"/></label>
+  </div>
   <div class="settings-group-title" data-perm-group="keysync">Key Sync (Cloud)</div>
   <div class="card">
     <div class="stitle">Key Sync (Cloud)</div>
@@ -1258,10 +1270,11 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=426"></script>
-<script src="src/app.js?v=426"></script>
-<script src="src/results-setup.js?v=426"></script>
-<script src="src/notes.js?v=426"></script>
+<script src="src/accounts-map.js?v=427"></script>
+<script src="src/app.js?v=427"></script>
+<script src="src/results-setup.js?v=427"></script>
+<script src="src/notes.js?v=427"></script>
+<script src="src/backup.js?v=427"></script>
 
 </body>
 </html>

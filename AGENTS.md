@@ -5,7 +5,7 @@
 CapStone is a **static, dependency-free web app** plus optional Netlify serverless functions. There is no `package.json`, no build step, and no `node_modules` — Node.js (for `node --check`) and Python 3 are pre-installed, so the update script intentionally does nothing meaningful.
 
 ### Architecture
-- Frontend entry point: `FieldPro.html` (root). It loads `src/styles.css`, `src/accounts-map.js`, `src/app.js` (~425 KB, the bulk of the app), and `src/results-setup.js` (Results tab screens 2–3) via **relative** paths, so it must be served from the repository root, not a subdirectory.
+- Frontend entry point: `FieldPro.html` (root). It loads `src/styles.css`, `src/accounts-map.js`, `src/app.js` (~425 KB, the bulk of the app), `src/results-setup.js` (Results tab screens 2–3), `src/notes.js` (Notes tab) and `src/backup.js` (Backup & Restore) via **relative** paths, so it must be served from the repository root, not a subdirectory.
 - Frontend uses CDN for jsPDF + Google Fonts (needs internet).
 - Backend: `netlify/functions/*.js` are Zoho CRM / WorkDrive / AssemblyAI / Plaud proxies. They use only Node built-ins (`https`), so there are still no installable deps.
 
@@ -42,6 +42,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 - `node tests/results-setup.js` (plain Node script; required for any change to Results screens 2–3: AMD/serial matching, result type pre-select, copy-forward, tolerance source, spec confirmations, standards order, or Results drafts in IndexedDB)
 - `node tests/results-inprogress.js` (plain Node script; required for any change to the Results **In progress** marks, To do order, Back / discard, or resuming a Results draft on reload or app start)
 - `node tests/pending-sync.js` (plain Node script; required for any change to Pending Sync / Pending AI retry, the IndexedDB read a retry depends on, Needs attention, or the retry lock)
+- `node tests/full-backup.js` (plain Node script; required for any change to Backup & Restore — key-sync `backup_push` / `backup_pull`, `src/backup.js` stripping, merge, or which keys the backup file skips)
 - `node tests/notes-backup.js` (plain Node script; required for any change to the Notes backup — key-sync `notes_push` / `notes_pull`, `notesMergeIn()`, backup file restore)
 - `node tests/notes-tab.js` (plain Node script; required for any change to the Notes tab's section parsing, Claude-result sections, Parts (internal) handling, the note-to-capture file, or turning a recording into a note — `src/notes.js`)
 - `node tests/field-notes-import.js` (plain Node script; required for any change to the Field Notes hand-off — `fieldNotesCaptureToDraft()` / `importFieldNotesFile()`)
