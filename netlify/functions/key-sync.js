@@ -225,6 +225,41 @@ async function handleNotesPull(data) {
   return json(200, { ok: true, found: true, notes: Array.isArray(payload.notes) ? payload.notes : [], updatedAt: record.updatedAt || null, device: record.device || "" });
 }
 
+// ---- Backup of the rest of CapStone (Capture draft, History, Recordings, drafts) ----
+// One encrypted record per part, same technician + passphrase. Text only: the app strips
+// photo and video bytes before it sends a part (the backup file carries those).
+var BACKUP_PARTS = ["capture", "history", "inbox", "drafts"];
+function backupKey(technician, part) { return technicianKey(technician) + "-backup-" + part; }
+async function handleBackupPush(data) {
+  var technician = String(data.technician || "").trim();
+  var passphrase = String(data.passphrase || "");
+  var part = String(data.part || "");
+  if (!technician) return json(400, { ok: false, error: "technician is required" });
+  if (passphrase.length < 4) return json(400, { ok: false, error: "passphrase must be at least 4 characters" });
+  if (BACKUP_PARTS.indexOf(part) < 0) return json(400, { ok: false, error: "unknown backup part" });
+  if (data.payload === undefined) return json(400, { ok: false, error: "payload is required" });
+  if (Buffer.byteLength(JSON.stringify(data.payload), "utf8") > NOTES_MAX_BYTES) return json(413, { ok: false, error: part + " backup is too large" });
+  var enc = encryptSettings(passphrase, { payload: data.payload });
+  var record = { v: 1, technician: technician, part: part, salt: enc.salt, iv: enc.iv, tag: enc.tag, data: enc.data,
+    device: String(data.device || "").slice(0, 120), updatedAt: new Date().toISOString() };
+  await storeSet(backupKey(technician, part), record);
+  return json(200, { ok: true, part: part, updatedAt: record.updatedAt });
+}
+async function handleBackupPull(data) {
+  var technician = String(data.technician || "").trim();
+  var passphrase = String(data.passphrase || "");
+  var part = String(data.part || "");
+  if (!technician) return json(400, { ok: false, error: "technician is required" });
+  if (!passphrase) return json(400, { ok: false, error: "passphrase is required" });
+  if (BACKUP_PARTS.indexOf(part) < 0) return json(400, { ok: false, error: "unknown backup part" });
+  var record = await storeGet(backupKey(technician, part));
+  if (!record) return json(200, { ok: true, found: false, part: part });
+  var p;
+  try { p = decryptSettings(passphrase, record); }
+  catch (e) { return json(403, { ok: false, error: "Wrong passphrase for " + technician }); }
+  return json(200, { ok: true, found: true, part: part, payload: p.payload, updatedAt: record.updatedAt || null, device: record.device || "" });
+}
+
 // ---- Org role policy (Phase 2) ----
 // One org-wide policy document (which tabs/settings/capabilities a user role gets,
 // the shared admin PIN hash, and the default role). Writes require a publish
@@ -311,6 +346,8 @@ exports.handler = async function (event) {
     if (action === "pull") return await handlePull(data);
     if (action === "notes_push") return await handleNotesPush(data);
     if (action === "notes_pull") return await handleNotesPull(data);
+    if (action === "backup_push") return await handleBackupPush(data);
+    if (action === "backup_pull") return await handleBackupPull(data);
     if (action === "status") return await handleStatus(data);
     if (action === "policy_push") return await handlePolicyPush(data);
     if (action === "policy_pull") return await handlePolicyPull(data);
