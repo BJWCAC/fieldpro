@@ -1554,7 +1554,11 @@ function resultsChunk(arr,size){
 // to History, drafts and the deal cache (Local storage rules).
 function resultsCacheKey(base,dealId){return dealId?base+":"+dealId:base;}
 var RESULTS_DEAL_ROW_FIELDS=["id","Assets","Certificate","Report","LS_Drawdown_Result","Fullfillment_Details"];
-var RESULTS_EQUIP_FIELDS=["id","Name","CAC_Asset_ID","Serial_Number","Engineering_Units","Empty_Distance","Span_Distance","PV_Zero","PV_Span","Instrument_Resolution_Increment_Amount","Model_AI_Specs","Frequency"];
+var RESULTS_EQUIP_FIELDS=["id","Name","CAC_Asset_ID","Serial_Number","Engineering_Units","Empty_Distance","Span_Distance","PV_Zero","PV_Span","Instrument_Resolution_Increment_Amount","Model_AI_Specs","Frequency","Account",
+  "Cal_Tolerance_Standard","Cal_Tolerance_Percent","Cal_Tolerance_Basis","Cal_Required_Resolution","Cal_Requirement_Source","Cal_Requirement_Date"];
+// Customer default calibration requirements: the Cal_Requirements subform on
+// the Account, one row per instrument type (blank type = every instrument).
+var RESULTS_ACCOUNT_REQ_FIELDS=["Instrument_Type","Tolerance_Standard","Tolerance_Percent","Tolerance_Basis","Required_Resolution","Requirement_Source","Requirement_Date"];
 var RESULTS_CERT_FIELDS=["id","Name","Certificate_Number","Date_Performed","Instrument_Type","Tolerance_Standard_Used","Standard_1","Standard_2","Standard_3","Frequency"];
 var RESULTS_CERT_INPUT_FIELDS=["Value","As_Found","As_Left","Accuracy1","Division","Input_Notes","Description"];
 var RESULTS_CERT_OUTPUT_FIELDS=["Applied","As_Found","As_Left","SCADA_Recorder","Output_Notes","Description"];
@@ -1587,6 +1591,23 @@ function resultsSlimDealRows(rows){return resultsPickRows(rows,RESULTS_DEAL_ROW_
 function resultsSlimEquipment(map){
   var out={};
   Object.keys(map||{}).forEach(function(id){var r=resultsPick(map[id],RESULTS_EQUIP_FIELDS);if(r)out[id]=r;});
+  return out;
+}
+function resultsSlimAccounts(map){
+  var out={};
+  Object.keys(map||{}).forEach(function(id){
+    var a=map[id];if(!a||typeof a!=="object")return;
+    out[id]={id:String(a.id||id),Account_Name:String(a.Account_Name||""),Cal_Requirements:resultsPickRows(a.Cal_Requirements,RESULTS_ACCOUNT_REQ_FIELDS)};
+  });
+  return out;
+}
+// Account ids of the downloaded assets, for the customer defaults.
+function resultsEquipmentAccountIds(equipment){
+  var seen={},out=[];
+  Object.keys(equipment||{}).forEach(function(id){
+    var acc=equipment[id]&&equipment[id].Account,aid=acc&&(acc.id||acc);
+    if(aid&&typeof aid==="string"&&!seen[aid]){seen[aid]=true;out.push(aid);}
+  });
   return out;
 }
 function resultsSlimCertificate(c){
@@ -1648,12 +1669,12 @@ function resultsPurgeLegacyLocalStorage(storage){
   }catch(e){}
   return removed;
 }
-var RESULTS_STAGE_LABELS={deal_assets:"deal asset list",assets:"asset records",last:"last results",standards:"standards",picklists:"picklists",save:"save on this phone"};
+var RESULTS_STAGE_LABELS={deal_assets:"deal asset list",assets:"asset records",last:"last results",standards:"standards",picklists:"picklists",accounts:"customer requirements",save:"save on this phone"};
 function resultsStageLabels(stages){return (stages||[]).map(function(s){return RESULTS_STAGE_LABELS[s]||s;}).join(", ");}
 // The in-memory copy for one deal, as loaded from or written to IndexedDB.
 function resultsSnapshot(){
   return{
-    dealAssets:A.resultsDealAssets,equipment:A.resultsEquipment,last:A.resultsLast,
+    dealAssets:A.resultsDealAssets,equipment:A.resultsEquipment,last:A.resultsLast,accounts:A.resultsAccounts,
     standards:A.resultsStandards,picklists:A.resultsPicklists,
     downloadedAt:(A.resultsDownload&&A.resultsDownload.downloadedAt)||null
   };
@@ -1662,6 +1683,7 @@ function resultsApplySnapshot(s){
   A.resultsDealAssets=s.dealAssets||[];
   A.resultsEquipment=s.equipment||{};
   A.resultsLast=s.last||{};
+  A.resultsAccounts=s.accounts||{};
   A.resultsStandards=s.standards||resultsSlimStandards(null);
   A.resultsPicklists=s.picklists||resultsSlimPicklists(null);
   A.resultsDownload.downloadedAt=s.downloadedAt||null;
@@ -1681,13 +1703,14 @@ function resultsDealCacheFresh(dealId){
   return (Date.now()-new Date(d.downloadedAt).getTime())<RESULTS_STALE_MS;
 }
 async function loadResultsFromCache(dealId){
-  var kDeal=resultsCacheKey("deal_assets",dealId),kAs=resultsCacheKey("assets",dealId),kLast=resultsCacheKey("last",dealId);
-  var got=await fpIdbResultsGetMany([kDeal,kAs,kLast,"standards","picklists"]);
+  var kDeal=resultsCacheKey("deal_assets",dealId),kAs=resultsCacheKey("assets",dealId),kLast=resultsCacheKey("last",dealId),kAcc=resultsCacheKey("accounts",dealId);
+  var got=await fpIdbResultsGetMany([kDeal,kAs,kLast,kAcc,"standards","picklists"]);
   if(A.resultsDealIdLoaded!==dealId)return false;
   var da=got[kDeal];
   A.resultsDownload=A.resultsDownload||{};
   resultsApplySnapshot({
     dealAssets:da&&da.data,equipment:got[kAs]&&got[kAs].data,last:got[kLast]&&got[kLast].data,
+    accounts:got[kAcc]&&got[kAcc].data,
     standards:got.standards&&got.standards.data,picklists:got.picklists&&got.picklists.data,
     downloadedAt:da&&da.downloadedAt
   });
@@ -1838,6 +1861,30 @@ async function refreshResultsDealAssetsOnly(){
     renderResultsLists();
   }catch(e){}
 }
+// "Save for this asset" on Certificate setup: writes the asset's own
+// calibration requirement to its Zoho Equipments record, then to this phone's
+// copy of the deal. Needs a signal; nothing is queued. Resolves {ok, error}.
+async function resultsSaveAssetRequirement(assetId,fields){
+  if(typeof navigator!=="undefined"&&navigator.onLine===false)return{ok:false,error:"No signal — try again when you have one"};
+  try{
+    var tokOk=await refreshZohoToken();
+    if(!tokOk)return{ok:false,error:zohoRefreshFailMsg()};
+    var r=await zohoProxyFetch({action:"update_equipment",equipment_id:assetId,equipment:fields},ZOHO_FETCH_MS);
+    var j={};try{j=await r.json();}catch(pe){}
+    var row=j&&j.data&&j.data[0];
+    if(!r.ok||!row||String(row.code||"").toUpperCase()!=="SUCCESS"){
+      var why=(row&&(row.message||row.code))||(j&&(j.message||j.code))||("HTTP "+r.status);
+      if(/INVALID_DATA|not.*(found|exist)/i.test(String(why)))why+=" — are the Cal_ fields added to Equipments in Zoho?";
+      return{ok:false,error:String(why)};
+    }
+  }catch(e){return{ok:false,error:(e&&e.message)||String(e)};}
+  A.resultsEquipment=A.resultsEquipment||{};
+  A.resultsEquipment[assetId]=Object.assign({},A.resultsEquipment[assetId]||{id:assetId},fields);
+  if(A.resultsDealIdLoaded){
+    try{await fpIdbResultsPutMany([{key:resultsCacheKey("assets",A.resultsDealIdLoaded),downloadedAt:(A.resultsDownload&&A.resultsDownload.downloadedAt)||new Date().toISOString(),data:A.resultsEquipment}]);}catch(ie){}
+  }
+  return{ok:true};
+}
 // Downloads every stage, then writes them in one IndexedDB transaction. A
 // stage that fails keeps its previous copy; the deal asset list failing, or
 // the save failing, keeps the whole previous copy. Any failed stage leaves the
@@ -1850,7 +1897,7 @@ async function downloadResultsDeal(dealId){
   A.resultsDownload.status="downloading";
   A.resultsDownload.downloadedIndex=0;
   var failedIds={},failedStages=[];
-  var next={dealAssets:prev.dealAssets,equipment:prev.equipment,last:prev.last,standards:prev.standards,picklists:prev.picklists};
+  var next={dealAssets:prev.dealAssets,equipment:prev.equipment,last:prev.last,accounts:prev.accounts,standards:prev.standards,picklists:prev.picklists};
   var okStages={};
   var errMsg="";
   var stillHere=function(){return A.resultsDealIdLoaded===dealId;};
@@ -1897,6 +1944,15 @@ async function downloadResultsDeal(dealId){
       });
     }
     next.last=lastMap;okStages.last=true;
+    var accIds=resultsEquipmentAccountIds(next.equipment);
+    if(accIds.length){
+      try{
+        var acr=await zohoProxyFetch({action:"get_account_cal_requirements",ids:accIds.slice(0,10)},ZOHO_FETCH_MS);
+        var acj=await acr.json();
+        if(acj&&acj.ok&&acj.data){next.accounts=Object.assign({},prev.accounts,resultsSlimAccounts(acj.data));okStages.accounts=true;}
+        else failedStages.push("accounts");
+      }catch(ace){failedStages.push("accounts");}
+    }
     try{
       var sr=await zohoProxyFetch({action:"get_standards"},ZOHO_FETCH_MS);
       var sj=await sr.json();
@@ -1913,6 +1969,7 @@ async function downloadResultsDeal(dealId){
     var records=[{key:resultsCacheKey("deal_assets",dealId),downloadedAt:now,data:next.dealAssets,failedIds:failedIds,failedStages:failedStages.slice()},
       {key:resultsCacheKey("assets",dealId),downloadedAt:now,data:next.equipment},
       {key:resultsCacheKey("last",dealId),downloadedAt:now,data:next.last}];
+    if(okStages.accounts)records.push({key:resultsCacheKey("accounts",dealId),downloadedAt:now,data:next.accounts});
     if(okStages.standards)records.push({key:"standards",downloadedAt:now,data:next.standards});
     if(okStages.picklists)records.push({key:"picklists",downloadedAt:now,data:next.picklists});
     var saved=await fpIdbResultsPutMany(records);

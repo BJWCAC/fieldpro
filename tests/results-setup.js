@@ -330,6 +330,52 @@ async function run(){
   resultsStartAsFound();await flush();
   check("Start As Found opens the readings placeholder",resultsUi().mode==="start_placeholder"&&flowHtml().indexOf("Readings come in the next update")>=0);
 
+  // ==== Calibration requirements: asset, then customer default, then last cert / spec ====
+  seedDeal();
+  check("no requirement on file changes nothing",resultsBuildSetup(resultsCtxFor("a1")).requirement===null&&resultsBuildSetup(resultsCtxFor("a1")).tolerance.pctFrom==="last");
+  A.resultsEquipment.a1.Account={id:"acc1",name:"City"};
+  A.resultsEquipment.a2.Account={id:"acc1",name:"City"};
+  A.resultsAccounts={acc1:{id:"acc1",Account_Name:"City",Cal_Requirements:[
+    {Instrument_Type:"",Tolerance_Standard:"Customer Supplied Tolerances",Tolerance_Percent:2,Tolerance_Basis:"Span",Required_Resolution:null,Requirement_Source:"Plant Spec 4.2",Requirement_Date:"2026-03-02"},
+    {Instrument_Type:"Flow",Tolerance_Standard:"Customer Supplied Tolerances",Tolerance_Percent:1,Tolerance_Basis:"Reading",Required_Resolution:0.01,Requirement_Source:"J. Smith",Requirement_Date:""}
+  ]}};
+  var rq=resultsBuildSetup(resultsCtxFor("a1"));
+  check("customer default (every instrument) applies",rq.requirement&&rq.requirement.from==="customer"&&rq.toleranceStandard==="Customer Supplied Tolerances"&&rq.tolerance.pct===2&&rq.tolerance.basis==="Span"&&rq.tolerance.pctFrom==="requirement",JSON.stringify(rq.tolerance));
+  check("customer default carries who gave it",rq.tolerance.source==="Plant Spec 4.2, 3/2026"&&resultsStartBlockers(rq).length===resultsStartBlockers(rq).filter(function(w){return !/customer/i.test(w);}).length,rq.tolerance.source);
+  check("customer default fills the Customer Notes line",rq.customerNotesLine.indexOf("Customer tolerance 2% of span")===0&&rq.customerNotesLine.indexOf("per Plant Spec 4.2")>0,rq.customerNotesLine);
+  check("a last certificate that disagrees is flagged",/Last certificate used Manufacturer 0.075%/.test(resultsReqMismatch(rq)),resultsReqMismatch(rq));
+  check("the tag names the customer",resultsReqTagText(rq.requirement)==="From City's default · per Plant Spec 4.2, 3/2026",resultsReqTagText(rq.requirement));
+  var rf=resultsBuildSetup(resultsCtxFor("a2"));rf.instrumentType="Flow";
+  check("instrument type row is not used before the type is known",rf.tolerance.pct===2);
+  check("instrument type row wins over the every-instrument row",resultsCalRequirement(resultsCtxFor("a2"),"Flow").pct===1);
+  check("required resolution fills the division",(function(){var x=resultsBuildSetup(resultsCtxFor("a2"));x.instrumentType="Flow";resultsApplyRequirement(x,resultsCtxFor("a2"));return x.division.value===0.01&&x.division.from==="requirement"&&x.division.confirmed;})());
+  A.resultsEquipment.a1.Cal_Tolerance_Standard="MPCA";A.resultsEquipment.a1.Cal_Tolerance_Percent="0.5";A.resultsEquipment.a1.Cal_Tolerance_Basis="Reading";A.resultsEquipment.a1.Cal_Requirement_Source="MPCA permit";
+  var ra=resultsBuildSetup(resultsCtxFor("a1"));
+  check("the asset's own requirement wins over the customer default",ra.requirement.from==="asset"&&ra.toleranceStandard==="MPCA"&&ra.tolerance.pct===0.5&&ra.tolerance.basis==="Reading",JSON.stringify(ra.tolerance));
+  check("a -None- asset requirement is ignored",(function(){A.resultsEquipment.a1.Cal_Tolerance_Standard="-None-";var x=resultsBuildSetup(resultsCtxFor("a1"));A.resultsEquipment.a1.Cal_Tolerance_Standard="MPCA";return x.requirement.from==="customer";})());
+  ra.toleranceStandard="Manufacturer";resultsApplyToleranceSource(ra,ctxA1);
+  check("switching off the required standard goes back to the manufacturer figure",ra.tolerance.pct===0.075&&ra.tolerance.pctFrom==="last");
+  ra.toleranceStandard="MPCA";resultsApplyToleranceSource(ra,ctxA1);
+  check("switching back restores the requirement",ra.tolerance.pct===0.5&&ra.tolerance.pctFrom==="requirement");
+  check("nothing new to save when it matches the asset",resultsAssetReqFields(ra)===null);
+  ra.tolerance.pct=0.25;
+  var rfld=resultsAssetReqFields(ra);
+  check("a changed tolerance offers Save for this asset",rfld&&rfld.Cal_Tolerance_Standard==="MPCA"&&rfld.Cal_Tolerance_Percent===0.25&&rfld.Cal_Tolerance_Basis==="Reading"&&/^\d{4}-\d{2}-\d{2}$/.test(rfld.Cal_Requirement_Date),JSON.stringify(rfld));
+  ra.toleranceStandard="Manufacturer";
+  check("Manufacturer is never saved as a requirement",resultsAssetReqFields(ra)===null);
+  var other=resultsBuildSetup(ctxA1);other.requirement=null;other.toleranceStandard="Other";resultsApplyToleranceSource(other,ctxA1);
+  check("an Other standard asks for its tolerance",resultsStartBlockers(other).indexOf("Enter the Other tolerance %")>=0);
+  // Save for this asset: network lives in app.js, the screen updates the draft.
+  var savedFields=null;
+  resultsSaveAssetRequirement=async function(id,f){savedFields={id:id,f:f};A.resultsEquipment[id]=Object.assign({},A.resultsEquipment[id],f);return{ok:true};};
+  seedDeal();A.resultsEquipment.a2.Account={id:"acc1"};A.resultsAccounts={};draftStore={};
+  A.resultsDraft={dealId:"4928",assetId:"a2",type:"certificate",setup:resultsBuildSetup(resultsCtxFor("a2"))};
+  A.resultsDraft.setup.toleranceStandard="Customer Supplied Tolerances";resultsApplyToleranceSource(A.resultsDraft.setup,resultsCtxFor("a2"));
+  A.resultsDraft.setup.tolerance.pct=3;A.resultsDraft.setup.tolerance.basis="Reading";A.resultsDraft.setup.tolerance.source="Ops manager";
+  confirmAnswer=true;await resultsSaveReqForAsset();await flush();
+  check("Save for this asset writes the asset's requirement",savedFields&&savedFields.id==="a2"&&savedFields.f.Cal_Tolerance_Percent===3&&savedFields.f.Cal_Requirement_Source==="Ops manager");
+  check("after saving, the setup shows it as the asset's requirement",A.resultsDraft.setup.requirement&&A.resultsDraft.setup.requirement.from==="asset"&&resultsAssetReqFields(A.resultsDraft.setup)===null);
+
   // ==== Nothing here writes to Zoho; drafts never touch localStorage ====
   check("no proxy calls in results-setup.js",!/zohoProxyFetch|fetchWithTimeout|\bfetch\(/.test(setupSrc));
   check("no POST/PUT/PATCH/DELETE in results-setup.js",!/["'](POST|PUT|PATCH|DELETE)["']/.test(setupSrc));
