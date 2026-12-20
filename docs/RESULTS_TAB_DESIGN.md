@@ -263,7 +263,33 @@ When the tech picks Customer Supplied Tolerances:
 - **Customer Notes pre-filled** with one line the tech can edit, e.g. `Customer tolerance 5% of reading (manufacturer 1%), per <who gave it>`. This matches how CERT1705 (Austin Energy) recorded it by hand.
 - **Switching standard mid-job** re-checks every point against the new tolerance before the adjustment step.
 
-Zoho has no field that stores a customer's tolerance today — not on the asset and not on Recurring Work. Recommended Zoho change: add **Customer Tolerance %**, **Customer Tolerance Basis**, and **Customer Tolerance Source** to `Equipments`, so the next visit pre-fills from the asset instead of relying on the last certificate.
+## Calibration requirements (v424, Brad 2026-12-19)
+
+A customer's required tolerance is set once and reused, instead of living only on the last certificate. **Set it once per customer, override per asset when one instrument is different.**
+
+Setup picks the first one it finds:
+
+1. **This asset's requirement** — the `Cal_` fields on its `Equipments` record.
+2. **The customer's default for this Instrument Type** — a `Cal_Requirements` subform row on the asset's Account whose Instrument Type matches.
+3. **The customer's default for every instrument** — a subform row with Instrument Type blank.
+4. **None** — the rules above (last certificate, else the asset spec).
+
+When a requirement is found it sets Tolerance Standard Used, the tolerance %, the basis, and who gave it (tag: `From City's default · per Plant Spec 4.2, 3/2026`). A required resolution fills the Division. A last certificate that used something different is shown in red; it never blocks. The tech can still change everything.
+
+**Save for this asset** appears when a non-Manufacturer tolerance with a % and a basis is on screen and differs from the asset's own requirement. It writes the `Cal_` fields to the asset in Zoho (needs a signal; nothing is queued) and to the phone's copy. This is the one Zoho write on screens 2–3; it lives in `src/app.js` (`resultsSaveAssetRequirement`), not in `src/results-setup.js`.
+
+Zoho fields (added by Brad). Until they exist, the download simply gets none and the setup behaves as before.
+
+| Module | Field label → API name | Type |
+|---|---|---|
+| Equipments | Cal Tolerance Standard → `Cal_Tolerance_Standard` | picklist, same choices as Certificates' Tolerance Standard Used |
+| Equipments | Cal Tolerance Percent → `Cal_Tolerance_Percent` | decimal |
+| Equipments | Cal Tolerance Basis → `Cal_Tolerance_Basis` | picklist: Span, Reading |
+| Equipments | Cal Required Resolution → `Cal_Required_Resolution` | decimal |
+| Equipments | Cal Requirement Source → `Cal_Requirement_Source` | single line (who gave it / document) |
+| Equipments | Cal Requirement Date → `Cal_Requirement_Date` | date |
+| Accounts | subform Cal Requirements → `Cal_Requirements`, columns `Instrument_Type` (picklist, same as Certificates), `Tolerance_Standard`, `Tolerance_Percent`, `Tolerance_Basis`, `Required_Resolution`, `Requirement_Source`, `Requirement_Date` | subform |
+| Certificates | Tolerance Basis → `Tolerance_Basis`; Tolerance Source → `Tolerance_Source` | picklist Span/Reading; single line. Written by Submit (later slice) so the certificate prints the basis and who gave it. |
 
 ## Tolerance basis
 

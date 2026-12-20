@@ -1476,13 +1476,28 @@ exports.handler = async function(event) {
     if (data.action === "get_equipment_batch") {
       var equipBatchIds = Array.isArray(data.ids) ? data.ids.filter(Boolean).slice(0, 100) : [];
       if (!equipBatchIds.length) return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: {} }) };
-      var equipBatchFields = "Name,CAC_Asset_ID,Serial_Number,Engineering_Units,Empty_Distance,Span_Distance,PV_Zero,PV_Span,Instrument_Resolution_Increment_Amount,Model_AI_Specs,Frequency";
+      var equipBatchFields = "Name,CAC_Asset_ID,Serial_Number,Engineering_Units,Empty_Distance,Span_Distance,PV_Zero,PV_Span,Instrument_Resolution_Increment_Amount,Model_AI_Specs,Frequency,Account";
+      // The asset's own calibration requirement (docs/RESULTS_TAB_DESIGN.md,
+      // Calibration requirements). Asked for separately so a Zoho org that has
+      // not added these fields yet still gets the rest.
+      var equipBatchReqFields = "Cal_Tolerance_Standard,Cal_Tolerance_Percent,Cal_Tolerance_Basis,Cal_Required_Resolution,Cal_Requirement_Source,Cal_Requirement_Date";
+      var equipBatchPath = function (fields) {
+        return "/crm/v3/Equipments?ids=" + equipBatchIds.map(function (id) { return encodeURIComponent(id); }).join(",") + "&fields=" + fields;
+      };
       var equipBatchResult = await req({
         hostname: "www.zohoapis.com",
-        path: "/crm/v3/Equipments?ids=" + equipBatchIds.map(function (id) { return encodeURIComponent(id); }).join(",") + "&fields=" + equipBatchFields,
+        path: equipBatchPath(equipBatchFields + "," + equipBatchReqFields),
         method: "GET",
         headers: { "Authorization": "Zoho-oauthtoken " + token }
       });
+      if (equipBatchResult.status === 400) {
+        equipBatchResult = await req({
+          hostname: "www.zohoapis.com",
+          path: equipBatchPath(equipBatchFields),
+          method: "GET",
+          headers: { "Authorization": "Zoho-oauthtoken " + token }
+        });
+      }
       if (equipBatchResult.status < 200 || equipBatchResult.status >= 300) {
         return { statusCode: equipBatchResult.status, headers: h, body: equipBatchResult.body };
       }
@@ -1492,6 +1507,33 @@ exports.handler = async function(event) {
         equipBatchRows.forEach(function (rec) { if (rec && rec.id) equipBatchMap[rec.id] = rec; });
       } catch (ebe) {}
       return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: equipBatchMap }) };
+    }
+
+    // Customer default calibration requirements: the Cal_Requirements subform
+    // on each Account. An account without the subform returns no rows.
+    if (data.action === "get_account_cal_requirements") {
+      var calAccountIds = Array.isArray(data.ids) ? data.ids.filter(Boolean).slice(0, 10) : [];
+      var calAccountsOut = {};
+      for (var cai = 0; cai < calAccountIds.length; cai++) {
+        var calAccountId = String(calAccountIds[cai]);
+        var calAccountResult = await req({
+          hostname: "www.zohoapis.com",
+          path: "/crm/v3/Accounts/" + encodeURIComponent(calAccountId),
+          method: "GET",
+          headers: { "Authorization": "Zoho-oauthtoken " + token }
+        });
+        if (calAccountResult.status < 200 || calAccountResult.status >= 300) {
+          return { statusCode: calAccountResult.status, headers: h, body: calAccountResult.body };
+        }
+        var calAccountRec = {};
+        try { calAccountRec = (JSON.parse(calAccountResult.body).data || [])[0] || {}; } catch (cae) {}
+        calAccountsOut[calAccountId] = {
+          id: calAccountId,
+          Account_Name: calAccountRec.Account_Name || "",
+          Cal_Requirements: Array.isArray(calAccountRec.Cal_Requirements) ? calAccountRec.Cal_Requirements : []
+        };
+      }
+      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: calAccountsOut }) };
     }
 
     if (data.action === "get_last_results") {
