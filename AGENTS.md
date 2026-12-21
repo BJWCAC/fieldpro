@@ -39,6 +39,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 - `node tests/wo-tab.js` (plain Node script; required for any change to WO Host matching, Meeting Status filtering, start-of-day sort, or the meeting field form / Zoho update payload)
 - `node tests/asset-duplicate-serial.js` (plain Node script; required for any change to how an asset save decides between creating and updating a Zoho record)
 - `node tests/results-tab.js` (plain Node script; required for any change to Results tab done counts, last-result selection, search, or offline line states)
+- `node tests/results-last-time.js` (plain Node script; required for any change to reasons carried over from the last visit — `Last_Reason`, `confirm_deal_row_reason`, or which list a marked asset is in)
 - `node tests/results-setup.js` (plain Node script; required for any change to Results screens 2–3: AMD/serial matching, result type pre-select, copy-forward, tolerance source, spec confirmations, standards order, or Results drafts in IndexedDB)
 - `node tests/results-inprogress.js` (plain Node script; required for any change to the Results **In progress** marks, To do order, Back / discard, or resuming a Results draft on reload or app start)
 - `node tests/pending-sync.js` (plain Node script; required for any change to Pending Sync / Pending AI retry, the IndexedDB read a retry depends on, Needs attention, or the retry lock)

@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="428";
+var FP_VERSION="429";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1417,8 +1417,27 @@ function resultsRowResult(row){
 function resultsRowState(row){
   var result=resultsRowResult(row);
   if(result)return{done:true,kind:"result",module:result.module,label:resultsModuleLabel(result.module),name:result.name};
+  // A reason carried over from the last visit is not this visit's answer: the
+  // asset stays in To do until it gets a result, a different reason, or the
+  // tech confirms the reason (docs/RESULTS_TAB_DESIGN.md, Reasons from last time).
+  if(row&&row.Last_Reason&&row.Last_Reason===row.Fullfillment_Details&&!resultsReasonConfirmed(row))return{done:false,kind:"todo",lastReason:row.Last_Reason};
   if(row&&row.Fullfillment_Details)return{done:true,kind:"reason",reason:row.Fullfillment_Details};
   return{done:false,kind:"todo"};
+}
+// "Added Last Job" says why the asset is here, not why it was skipped, so it
+// can't be confirmed as a reason.
+var RESULTS_ADDED_LAST_JOB="Added Last Job";
+function resultsReasonConfirmed(row){
+  return !!row&&row.Fullfillment_Details!==RESULTS_ADDED_LAST_JOB&&/^Confirmed on this job/.test(String(row.If_not_completed_why||""));
+}
+// Zoho could not say which reasons are from last time: keep the marks this
+// phone already had, so work never jumps to Done because of a failed read.
+function resultsKeepLastReasons(rows,prevRows,ok){
+  if(ok!==false)return rows;
+  var prev={};
+  (prevRows||[]).forEach(function(r){if(r&&r.id&&r.Last_Reason)prev[r.id]=r.Last_Reason;});
+  (rows||[]).forEach(function(r){if(r&&!r.Last_Reason&&prev[r.id]&&prev[r.id]===r.Fullfillment_Details)r.Last_Reason=prev[r.id];});
+  return rows;
 }
 // Counts the rows the lists show. A built row (resultsBuildRows) carries its
 // own state, the same one resultsSplitTodoDone reads through r.done, so the
@@ -1511,6 +1530,7 @@ function resultsBuildRow(dealRow,equipment,lastCandidate,failedDownload){
   var assetId=resultsLookupId(dealRow&&dealRow.Assets);
   var state=resultsRowState(dealRow);
   return{
+    rowId:(dealRow&&dealRow.id)||"",
     assetId:assetId,
     name:(equipment&&equipment.Name)||"",
     amd:(equipment&&equipment.CAC_Asset_ID)||"",
@@ -1553,7 +1573,7 @@ function resultsChunk(arr,size){
 // Keys inside the results_cache store. Never localStorage: that space belongs
 // to History, drafts and the deal cache (Local storage rules).
 function resultsCacheKey(base,dealId){return dealId?base+":"+dealId:base;}
-var RESULTS_DEAL_ROW_FIELDS=["id","Assets","Certificate","Report","LS_Drawdown_Result","Fullfillment_Details"];
+var RESULTS_DEAL_ROW_FIELDS=["id","Assets","Certificate","Report","LS_Drawdown_Result","Fullfillment_Details","If_not_completed_why","Last_Reason"];
 var RESULTS_EQUIP_FIELDS=["id","Name","CAC_Asset_ID","Serial_Number","Engineering_Units","Empty_Distance","Span_Distance","PV_Zero","PV_Span","Instrument_Resolution_Increment_Amount","Model_AI_Specs","Frequency","Account",
   "Cal_Tolerance_Standard","Cal_Tolerance_Percent","Cal_Tolerance_Basis","Cal_Required_Resolution","Cal_Requirement_Source","Cal_Requirement_Date"];
 // Customer default calibration requirements: the Cal_Requirements subform on
@@ -1735,6 +1755,46 @@ function startResultsDealPick(){
 function resultsShowAllState(){A._resultsShowAll=A._resultsShowAll||{todo:false,done:false};return A._resultsShowAll;}
 function showAllResultsTodo(){resultsShowAllState().todo=true;renderResultsLists();}
 function showAllResultsDone(){resultsShowAllState().done=true;renderResultsLists();}
+// The line a To do row shows when it carries a reason from the last visit.
+function resultsLastReasonHtml(r){
+  var reason=r&&r.state&&r.state.lastReason;
+  if(!reason)return "";
+  if(reason===RESULTS_ADDED_LAST_JOB)return "<div style='color:var(--amber);font-size:12px;font-weight:700'>Added last job</div>";
+  return "<div style='color:var(--amber);font-size:12px;font-weight:700'>Last time: "+esc(reason)+"</div>"+
+    "<button type='button' class='bw bsm' style='min-height:44px;margin:6px 0' onclick=\"event.stopPropagation();resultsConfirmLastReason('"+esc(r.rowId||"")+"')\">Still not doing it</button>";
+}
+var _resultsConfirming={};
+async function resultsConfirmLastReason(rowId){
+  if(!A.sel||!rowId||_resultsConfirming[rowId])return;
+  var dealId=A.sel.id;
+  var find=function(){return (A.resultsDealAssets||[]).filter(function(x){return x&&x.id===rowId;})[0];};
+  var row=find();
+  if(!row||!resultsRowState(row).lastReason)return;
+  if(typeof navigator!=="undefined"&&navigator.onLine===false){showToast("No signal — the asset stays in To do. Try again when you have one.",5000);return;}
+  var reason=row.Fullfillment_Details,asset=(A.resultsEquipment||{})[resultsLookupId(row.Assets)]||{};
+  var title=resultsAssetTitle(asset.CAC_Asset_ID,asset.Name)||"this asset";
+  if(!confirm("Not doing "+title+" on this visit?\n\nReason: "+reason))return;
+  _resultsConfirming[rowId]=true;
+  try{
+    var tokOk=await refreshZohoToken();
+    if(!tokOk)throw new Error(zohoRefreshFailMsg());
+    var now=new Date();
+    var r=await zohoProxyFetch({action:"confirm_deal_row_reason",deal_id:dealId,row_id:rowId,reason:reason,technician:currentTechnicianName(),date:(now.getMonth()+1)+"/"+now.getDate()+"/"+now.getFullYear()},ZOHO_FETCH_MS);
+    var j={};try{j=await r.json();}catch(pe){}
+    if(!r.ok||!j.ok)throw new Error(j.error||("HTTP "+r.status));
+    if(A.resultsDealIdLoaded===dealId){
+      row=find();
+      if(row){
+        row.If_not_completed_why=j.note||"Confirmed on this job";
+        var st=A.resultsDownload||{};
+        await fpIdbResultsPutMany([{key:resultsCacheKey("deal_assets",dealId),downloadedAt:st.downloadedAt||new Date().toISOString(),data:A.resultsDealAssets,failedIds:st.failedIds||{},failedStages:st.failedStages||[]}]);
+        renderResultsLists();
+      }
+    }
+    showToast("Saved — not done this visit",3000);
+  }catch(e){showToast("Not saved: "+((e&&e.message)||e)+" The asset stays in To do.",7000);}
+  finally{delete _resultsConfirming[rowId];}
+}
 function resultsRowHtml(r,isDone){
   var onclick="openResultsPlaceholder('"+esc(r.assetId||"")+"')";
   if(!isDone){
@@ -1743,7 +1803,7 @@ function resultsRowHtml(r,isDone){
     var inProgress=!!resultsInProgressMap()[r.assetId];
     var badge=inProgress?"<span class='results-inprogress'>In progress</span>":"";
     var sub=r.downloadFailed?"<div style='color:var(--amber);font-size:11px'>Not downloaded — Refresh with signal</div>":"<div style='font-size:11px;color:var(--dim)'>"+esc(resultsLastResultLineText(r.lastResult))+"</div>";
-    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='font-weight:700'>"+esc(resultsAssetTitle(r.amd,r.name)||"—")+badge+"</div>"+sub+"</div>";
+    return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='font-weight:700'>"+esc(resultsAssetTitle(r.amd,r.name)||"—")+badge+"</div>"+resultsLastReasonHtml(r)+sub+"</div>";
   }
   if(r.state.kind==="result"){
     return "<div class='card' style='margin-bottom:6px;cursor:pointer' onclick=\""+onclick+"\"><div style='color:var(--green);font-weight:700'>&#10003; "+esc(r.state.name||"")+" · "+esc(r.state.label||"")+"</div><div style='font-size:11px;color:var(--dim)'>"+esc(resultsAssetTitle(r.amd,r.name))+"</div></div>";
@@ -1851,7 +1911,7 @@ async function refreshResultsDealAssetsOnly(){
     if(!r.ok)return;
     var d=await r.json();
     if(!(d&&d.ok&&Array.isArray(d.data)))return;
-    var rows=resultsSlimDealRows(d.data);
+    var rows=resultsKeepLastReasons(resultsSlimDealRows(d.data),A.resultsDealIdLoaded===dealId?A.resultsDealAssets:[],d.last_reasons_ok);
     var st=A.resultsDownload||{};
     var saved=await fpIdbResultsPutMany([{key:resultsCacheKey("deal_assets",dealId),downloadedAt:st.downloadedAt||new Date().toISOString(),data:rows,failedIds:st.failedIds||{},failedStages:st.failedStages||[]}]);
     if(!saved){showToast("Could not save Results download on this phone — kept the previous copy",5000);return;}
@@ -1908,7 +1968,7 @@ async function downloadResultsDeal(dealId){
     var drj=null;
     try{var dr=await zohoProxyFetch({action:"get_deal_assets",deal_id:dealId},ZOHO_FETCH_MS);drj=await dr.json();}catch(de){drj=null;}
     if(!(drj&&drj.ok&&Array.isArray(drj.data))){failedStages.push("deal_assets");throw new Error("could not download the deal asset list");}
-    next.dealAssets=resultsSlimDealRows(drj.data);okStages.deal_assets=true;
+    next.dealAssets=resultsKeepLastReasons(resultsSlimDealRows(drj.data),prev.dealAssets,drj.last_reasons_ok);okStages.deal_assets=true;
     var ids=resultsDealAssetIds(next.dealAssets);
     if(stillHere())A.resultsDownload.assetCount=ids.length;
     var equipMap=Object.assign({},prev.equipment);
