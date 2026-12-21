@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=429"/>
+<link rel="stylesheet" href="src/styles.css?v=430"/>
 
 </head>
 <body autocomplete="off">
@@ -1160,24 +1160,28 @@
   </div>
 </div>
 
-<div id="inboxdealmodal" class="smodal" style="align-items:center" onclick="if(event.target===this)closeInboxDealPicker()">
-  <div class="sbox" style="border-radius:12px;max-width:520px;max-height:88vh;overflow:auto;width:100%" onclick="event.stopPropagation()">
-    <div id="inbox-deal-picker-title" style="font-family:Barlow Condensed,sans-serif;font-size:18px;font-weight:800;margin-bottom:8px">Select Deal</div>
-    <div id="inbox-deal-picker-hint" style="font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:12px">Search and filter the same Zoho deals list as the Deals tab.</div>
-    <div class="card" style="margin-bottom:10px">
-      <input type="text" id="inbox-d-search" placeholder="Search account, deal, description..." oninput="applyInboxDealPickerFilters()" style="margin-bottom:8px"/>
-      <div class="g2">
+<div id="inboxdealmodal" class="smodal" style="align-items:flex-start;padding-top:env(safe-area-inset-top)" onclick="if(event.target===this)closeInboxDealPicker()">
+  <!-- Search first, jobs right under it: on a phone the keyboard covers the bottom half. Filters and sort go below the list. -->
+  <div class="sbox" style="border-radius:0 0 12px 12px;max-width:520px;max-height:96vh;overflow:auto;width:100%;padding:14px 16px" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div id="inbox-deal-picker-title" style="font-family:Barlow Condensed,sans-serif;font-size:18px;font-weight:800">Select Deal</div>
+      <button type="button" class="bg bsm" style="min-height:40px" onclick="closeInboxDealPicker()">Cancel</button>
+    </div>
+    <div id="inbox-deal-picker-hint" style="display:none;font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:8px"></div>
+    <input type="text" id="inbox-d-search" placeholder="Search account, deal, description..." oninput="applyInboxDealPickerFilters()" style="margin-bottom:6px"/>
+    <div id="inbox-d-count" style="font-size:11px;color:var(--dim);margin-bottom:6px"></div>
+    <div id="inbox-d-list" style="max-height:42vh;overflow:auto;margin-bottom:10px"></div>
+    <details id="inbox-d-more" style="margin-bottom:10px">
+      <summary style="font-size:13px;font-weight:700;padding:10px 0;cursor:pointer">Filter and sort</summary>
+      <div class="g2" style="margin-bottom:8px">
         <div><label class="lbl">Account</label><select id="inbox-d-acct" onchange="applyInboxDealPickerFilters()"><option value="">All</option></select></div>
         <div><label class="lbl">Stage</label><select id="inbox-d-stage" onchange="applyInboxDealPickerFilters()"><option value="">All</option></select></div>
       </div>
-    </div>
-    <div class="sort-bar" id="inbox-d-sort-bar"></div>
-    <div id="inbox-d-count" style="font-size:11px;color:var(--dim);margin-bottom:8px"></div>
-    <div id="inbox-d-list" style="max-height:42vh;overflow:auto;margin-bottom:12px"></div>
+      <div class="sort-bar" id="inbox-d-sort-bar"></div>
+    </details>
     <div id="inbox-copy-actions" style="display:none;margin-bottom:8px">
       <button type="button" class="bp bfull" id="inbox-copy-confirm" onclick="confirmCopyCaptureToDeals()">Copy to selected deals</button>
     </div>
-    <button type="button" class="bg bfull" onclick="closeInboxDealPicker()">Cancel</button>
   </div>
 </div>
 
@@ -1276,12 +1280,12 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=429"></script>
-<script src="src/app.js?v=429"></script>
-<script src="src/results-setup.js?v=429"></script>
-<script src="src/notes.js?v=429"></script>
-<script src="src/backup.js?v=429"></script>
-<script src="src/tab-order.js?v=429"></script>
+<script src="src/accounts-map.js?v=430"></script>
+<script src="src/app.js?v=430"></script>
+<script src="src/results-setup.js?v=430"></script>
+<script src="src/notes.js?v=430"></script>
+<script src="src/backup.js?v=430"></script>
+<script src="src/tab-order.js?v=430"></script>
 
 </body>
 </html>

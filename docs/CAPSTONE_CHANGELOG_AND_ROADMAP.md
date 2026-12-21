@@ -6,8 +6,8 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 
 ```text
 Last updated: 2026-12-21
-Current live version: v429
-Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=429
+Current live version: v430
+Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=430
 ```
 
 ---
@@ -36,6 +36,7 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
+| v430 | — | **Picking a deal finds new jobs, above the keyboard.** (1) The saved deal list never updated by itself, so a phone could show no match for a job made after its last **Refresh from Zoho**. The pick-a-deal screen now refreshes a list older than 1 hour in the background, shows when the list was updated, and offers **Refresh from Zoho** when nothing matches. (2) A phone too full to save the list keeps the fresh one instead of going back to the old one. (3) The screen opens at the top with matching deals right under the search box; Account, Stage and sort moved under **Filter and sort**. Used by Results, Assets, Inbox, Notes and Copy to Other Deals. Test: `tests/deal-picker.js` |
 | v429 | — | **Reasons from last time stay in To do.** A `Fullfillment_Details` reason copied from the Recurring Work list no longer counts the asset as done. The row shows `Last time: <reason>` or `Added last job`, still opens for calibration, and has **Still not doing it** to confirm the reason for this visit. Proxy build 300 (`get_deal_assets` marks `Last_Reason`; new `confirm_deal_row_reason`). Test: `tests/results-last-time.js` |
 | v427 | — | **Backup & Restore for all of CapStone.** New Settings card and `src/backup.js`. Automatic: every minute and when the app goes to the background, each part that changed — Capture in progress, History, Recordings, and WO / Asset / IA / Results drafts — goes to Key Sync as its own encrypted record (`backup_push` / `backup_pull`), photo and video bytes stripped; a part that is empty on a phone is pulled back once at startup. Manual: a backup file with every part, the notes and every photo (keys, passwords and caches left out), Back up now, Restore from cloud, Restore from file. Restores only add what the phone is missing and never delete or overwrite. Videos are not in the file (too large). Brad's ask (2026-12-20). `tests/full-backup.js`. |
 | v426 | — | **Notes backup.** Notes are backed up automatically: 15 s after any change the text of every note (photo notes included, photo bytes not) goes to Key Sync as its own encrypted record (`notes_push` / `notes_pull`, same technician + passphrase, keys record untouched). A phone with no notes pulls them back once on its own. A BACKUP button on the Notes list saves a backup file with every photo, backs up now, or restores from the cloud or a file; restore only adds missing notes or takes a newer copy, never deletes. CapStone also asks Chrome for persistent storage so notes, photos and drafts are not cleared when space is low. Brad's ask (2026-12-20) after a scare where a note looked gone. `tests/notes-backup.js`. |
