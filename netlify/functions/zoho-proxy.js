@@ -1,6 +1,6 @@
 const https = require("https");
 const crypto = require("crypto");
-var PROXY_BUILD = "300";
+var PROXY_BUILD = "301";
 
 // Reasons carried over from the last visit (docs/RESULTS_TAB_DESIGN.md, "Reasons
 // from last time"). The weekly Recurring Work check copies the Recurring Work
@@ -1484,16 +1484,23 @@ exports.handler = async function(event) {
       return { statusCode: dealUpdateResult.status, headers: h, body: JSON.stringify({ ok: dealUpdateResult.status >= 200 && dealUpdateResult.status < 300, already_linked: exists, response: dealUpdateResult.body }) };
     }
 
+    // The whole deal through v8: tested 2026-12-21 to return every asset row
+    // field, Confirmed_This_Visit included. If v8 is refused, the older v3 read
+    // still brings the asset list.
+    var readDealForResults = async function (dealId) {
+      var get = function (path) {
+        return req({ hostname: "www.zohoapis.com", path: path, method: "GET", headers: { "Authorization": "Zoho-oauthtoken " + token } });
+      };
+      var full = await get("/crm/v8/Deals/" + encodeURIComponent(dealId));
+      if (full.status === 200) return full;
+      return get("/crm/v3/Deals/" + encodeURIComponent(dealId) + "?fields=Assets_and_Checklist,Recurring_Work_Lookup,Stage");
+    };
+
     // ---- Results tab (screen 1), read-only. docs/RESULTS_TAB_DESIGN.md ----
     if (data.action === "get_deal_assets") {
       var resultsDealId = String(data.deal_id || "").trim();
       if (!resultsDealId) return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: [] }) };
-      var dealAssetsResult = await req({
-        hostname: "www.zohoapis.com",
-        path: "/crm/v3/Deals/" + encodeURIComponent(resultsDealId) + "?fields=Assets_and_Checklist,Recurring_Work_Lookup,Stage",
-        method: "GET",
-        headers: { "Authorization": "Zoho-oauthtoken " + token }
-      });
+      var dealAssetsResult = await readDealForResults(resultsDealId);
       if (dealAssetsResult.status < 200 || dealAssetsResult.status >= 300) {
         return { statusCode: dealAssetsResult.status, headers: h, body: dealAssetsResult.body };
       }
@@ -1527,8 +1534,10 @@ exports.handler = async function(event) {
     }
 
     // The tech says a reason carried over from last time is still true on this
-    // visit. Writes one hidden field (Fulfillment Notes) on one row, by row id,
-    // then reads it back. Never touches the reason, a result, or another row.
+    // visit. Writes one field (Confirmed This Visit) on one row, by row id, then
+    // reads it back. Never touches the reason, a result, or another row. The
+    // field must be on a layout of the subform: Zoho answers SUCCESS and drops
+    // the value of a field that is on none, which is why the read-back is here.
     if (data.action === "confirm_deal_row_reason") {
       var confirmDealId = String(data.deal_id || "").trim();
       var confirmRowId = String(data.row_id || "").trim();
@@ -1539,12 +1548,7 @@ exports.handler = async function(event) {
       if (!confirmDealId || !confirmRowId || !confirmReason) return confirmFail(400, "Missing deal, row or reason");
       if (confirmReason === ADDED_LAST_JOB) return confirmFail(400, "Added Last Job is not a reason to skip an asset");
       var readConfirmRows = async function () {
-        var got = await req({
-          hostname: "www.zohoapis.com",
-          path: "/crm/v3/Deals/" + encodeURIComponent(confirmDealId) + "?fields=Assets_and_Checklist",
-          method: "GET",
-          headers: { "Authorization": "Zoho-oauthtoken " + token }
-        });
+        var got = await readDealForResults(confirmDealId);
         if (got.status !== 200) throw new Error("Zoho could not read the deal (HTTP " + got.status + ")");
         var rec = (JSON.parse(got.body).data || [])[0] || {};
         return Array.isArray(rec.Assets_and_Checklist) ? rec.Assets_and_Checklist : [];
@@ -1561,7 +1565,7 @@ exports.handler = async function(event) {
         var who = String(data.technician || "").replace(/\s+/g, " ").trim().slice(0, 60);
         var when = String(data.date || "").replace(/[^0-9\/]/g, "").slice(0, 10);
         var confirmNote = "Confirmed on this job" + (when ? " " + when : "") + (who ? " by " + who : "");
-        var confirmPayload = JSON.stringify({ data: [{ Assets_and_Checklist: [{ id: confirmRowId, If_not_completed_why: confirmNote }] }], trigger: [] });
+        var confirmPayload = JSON.stringify({ data: [{ Assets_and_Checklist: [{ id: confirmRowId, Confirmed_This_Visit: confirmNote }] }], trigger: [] });
         var confirmPut = await req({
           hostname: "www.zohoapis.com",
           path: "/crm/v8/Deals/" + encodeURIComponent(confirmDealId),
@@ -1571,9 +1575,8 @@ exports.handler = async function(event) {
         if (confirmPut.status < 200 || confirmPut.status >= 300) return confirmFail(502, "Zoho did not save it (HTTP " + confirmPut.status + ")");
         var afterRows = await readConfirmRows();
         var afterRow = findConfirmRow(afterRows);
-        if (!afterRow || afterRow.If_not_completed_why !== confirmNote || afterRows.length < beforeRows.length) {
-          return confirmFail(502, "Zoho did not keep the change — check the deal in Zoho");
-        }
+        if (!afterRow || afterRows.length < beforeRows.length) return confirmFail(502, "The deal's asset list changed — check the deal in Zoho");
+        if (afterRow.Confirmed_This_Visit !== confirmNote) return confirmFail(502, "Zoho did not keep it — is the Confirmed This Visit field still on a layout in Zoho?");
         return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, note: confirmNote, proxy_build: PROXY_BUILD }) };
       } catch (ce) {
         return confirmFail(502, (ce && ce.message) || "Could not confirm the reason");
