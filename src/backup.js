@@ -15,7 +15,7 @@ var BK_PARTS=["capture","history","inbox","drafts"];
 var BK_LABELS={capture:"Capture in progress",history:"History",inbox:"Recordings",drafts:"WO, Asset and Results drafts"};
 var BK_LOCAL_DRAFT_KEYS=["fp_wo_draft","fp_asset_draft","fp_ia_draft","fp_asset_saved_visit","fp_ia_saved_visit"];
 // Never written to the backup file: keys and passwords (Key Sync keeps those) and caches.
-var BK_FILE_SKIP=/^(fp_api_key|fp_gemini_api_key|fp_proxy_secret|fp_proxy_secret_saved_at|fp_plaud_tokens|fp_sync_pass|fp_admin_pin|fp_deals|fp_work_orders|fp_technicians|fp_org_policy|fp_wd_folder_.*|fp_results_(?!draft).*|fp_bk_.*)$/;
+var BK_FILE_SKIP=/^(fp_api_key|fp_gemini_api_key|fp_proxy_secret|fp_proxy_secret_saved_at|fp_plaud_tokens|fp_sync_pass|fp_admin_pin|fp_deals|fp_deals_at|fp_work_orders|fp_technicians|fp_org_policy|fp_wd_folder_.*|fp_results_(?!draft).*|fp_bk_.*)$/;
 var BK={busy:false,timer:null,restoreTried:false};
 
 function bkGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}

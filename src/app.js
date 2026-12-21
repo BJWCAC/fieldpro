@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="429";
+var FP_VERSION="430";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -2661,7 +2661,47 @@ function loadDealsFromCache(){
   badge("tb-deals",p.length);
   return p.length;
 }
-function clearDealCache(){try{localStorage.removeItem("fp_deals");}catch(e){}A.deals=[];resetDealsUI();showToast("Deal cache cleared",2000);}
+// A full phone must not throw away a list that just loaded: before v430 a failed
+// save fell into the error path and put the old saved list back on screen.
+function saveDealsToCache(deals){
+  try{localStorage.setItem("fp_deals",JSON.stringify(deals));localStorage.setItem("fp_deals_at",String(Date.now()));return true;}
+  catch(e){showToast("Deals loaded, but this phone is too full to save the list",6000);return false;}
+}
+// When the deal list on screen came from Zoho (0 = unknown, saved before v430).
+function dealsLoadedAt(){
+  if(A.dealsLoadedAt)return A.dealsLoadedAt;
+  try{return parseInt(localStorage.getItem("fp_deals_at")||"0",10)||0;}catch(e){return 0;}
+}
+var DEALS_STALE_MS=60*60*1000;
+function dealsAreStale(){return Date.now()-dealsLoadedAt()>DEALS_STALE_MS;}
+var _dealPickerRefresh=null;
+// Refreshes the list behind the pick-a-deal screen. The list on screen stays
+// usable meanwhile, and stays as it was if Zoho can't be reached.
+function refreshDealsForPicker(tapped){
+  if(_dealPickerRefresh)return _dealPickerRefresh;
+  if(typeof navigator!=="undefined"&&navigator.onLine===false){
+    if(tapped)showToast("No signal — showing the saved deal list",4000);
+    return Promise.resolve();
+  }
+  var before=dealsLoadedAt();
+  _dealPickerRefresh=loadDeals().catch(function(){}).then(function(){
+    _dealPickerRefresh=null;
+    var dl=el("inbox-d-list"),top=dl?dl.scrollTop:0;
+    applyInboxDealPickerFilters();
+    if(dl)dl.scrollTop=top; // new deals arriving must not move the list under a thumb
+    if(dealsLoadedAt()===before)showToast("Couldn't reach Zoho — showing the saved deal list",5000);
+  });
+  applyInboxDealPickerFilters();
+  return _dealPickerRefresh;
+}
+function dealPickerAgeText(){
+  if(_dealPickerRefresh)return " · getting new deals from Zoho…";
+  var at=dealsLoadedAt();
+  if(!at)return " · saved list, may be old";
+  var d=new Date(at),same=d.toDateString()===new Date().toDateString();
+  return " · updated "+(same?"":(d.getMonth()+1)+"/"+d.getDate()+" ")+resultsFormatClock(d);
+}
+function clearDealCache(){try{localStorage.removeItem("fp_deals");localStorage.removeItem("fp_deals_at");}catch(e){}A.dealsLoadedAt=0;A.deals=[];resetDealsUI();showToast("Deal cache cleared",2000);}
 function bootApp(){
   restoreZohoTokenCache();
   try{resultsPurgeLegacyLocalStorage(localStorage);}catch(e){}
@@ -3300,7 +3340,7 @@ async function loadDeals(){
       hasMore=d.info&&d.info.more_records;page++;
       if(sm)sm.textContent="Loading deals... page "+page+" ("+allDeals.length+" so far)";
     }
-    if(allDeals.length){A.deals=allDeals;localStorage.setItem("fp_deals",JSON.stringify(allDeals));if(sm){sm.textContent=allDeals.length+" deals loaded — "+new Date().toLocaleTimeString();sm.style.color="var(--green)";}renderDeals();badge("tb-deals",allDeals.length);}
+    if(allDeals.length){A.deals=allDeals;A.dealsLoadedAt=Date.now();saveDealsToCache(allDeals);if(sm){sm.textContent=allDeals.length+" deals loaded — "+new Date().toLocaleTimeString();sm.style.color="var(--green)";}renderDeals();badge("tb-deals",allDeals.length);}
     else{if(sm){sm.textContent="No deals found in Zoho";sm.style.color="var(--amber)";}}
   }catch(e){
     if(sm){sm.textContent="Zoho error: "+e.message;sm.style.color="var(--red)";}
@@ -13190,8 +13230,9 @@ function openDealPickerModal(){
       var src=historyRecordById(A.copySourceHistoryId);
       hint.textContent="Check every deal that should get its own copy of this visit. The original stays on "+((src&&(src.deal||src.account))||"the current deal")+".";
     }else{
-      hint.textContent="Search and filter the same Zoho deals list as the Deals tab.";
+      hint.textContent="";
     }
+    hint.style.display=hint.textContent?"":"none"; // no line unless it says something: it pushes the jobs down
   }
   var accounts=Array.from(new Set(A.deals.map(function(d){return d.Account_Name;}).filter(Boolean))).sort();
   var stages=Array.from(new Set(A.deals.map(function(d){return d.Stage;}).filter(Boolean))).sort();
@@ -13200,6 +13241,8 @@ function openDealPickerModal(){
   if(fA)fA.innerHTML="<option value=''>All Accounts</option>"+accounts.map(function(a){return"<option value='"+esc(a)+"'>"+esc(a)+"</option>";}).join("");
   if(fS)fS.innerHTML="<option value=''>All Stages</option>"+stages.map(function(s){return"<option value='"+esc(s)+"'>"+esc(s)+"</option>";}).join("");
   if(fA)fA.value=ca;if(fS)fS.value=cs;if(fQ)fQ.value=cq;
+  // A filter left on hides jobs, so never leave it out of sight.
+  var more=el("inbox-d-more");if(more)more.open=!!((fA&&fA.value)||(fS&&fS.value));
   var sb=el("inbox-d-sort-bar");
   if(sb){
     sb.innerHTML="";
@@ -13218,6 +13261,7 @@ function openDealPickerModal(){
     m.style.display="flex";
     initNoAutofill(m);
   }
+  if(dealsAreStale())refreshDealsForPicker();
 }
 function openInboxDealPicker(itemId){
   if(!A.deals.length){showToast("Refresh deals on Deals tab first",4000);go("deals");return;}
@@ -13262,9 +13306,10 @@ function applyInboxDealPickerFilters(){
     if(A.sortF==="Amount"){va=parseFloat(va)||0;vb=parseFloat(vb)||0;return A.sortD==="asc"?va-vb:vb-va;}
     return A.sortD==="asc"?String(va).localeCompare(String(vb)):String(vb).localeCompare(String(va));
   });
-  var dc=el("inbox-d-count");if(dc)dc.textContent=filtered.length+" of "+A.deals.length+" deals";
+  var dc=el("inbox-d-count");if(dc)dc.textContent=filtered.length+" of "+A.deals.length+" deals"+dealPickerAgeText();
   var dl=el("inbox-d-list");if(!dl)return;
-  if(!filtered.length){dl.innerHTML="<div class='empty' style='padding:16px 0'><div class='e-sub'>No deals match your search</div></div>";return;}
+  dl.scrollTop=0;
+  if(!filtered.length){dl.innerHTML="<div class='empty' style='padding:16px 0'><div class='e-sub'>"+(_dealPickerRefresh?"Checking Zoho for new deals…":"No deals match your search")+"</div>"+(_dealPickerRefresh?"":"<button type='button' class='bb bsm' style='margin-top:10px;min-height:44px' onclick='refreshDealsForPicker(true)'>Refresh from Zoho</button>")+"</div>";return;}
   dl.innerHTML="";
   var copyMode=isCopyCaptureDealPicker();
   var sourceDealId=copyMode?copyDealPickerSourceId():null;
