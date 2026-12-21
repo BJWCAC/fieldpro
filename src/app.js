@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="430";
+var FP_VERSION="431";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1428,7 +1428,7 @@ function resultsRowState(row){
 // can't be confirmed as a reason.
 var RESULTS_ADDED_LAST_JOB="Added Last Job";
 function resultsReasonConfirmed(row){
-  return !!row&&row.Fullfillment_Details!==RESULTS_ADDED_LAST_JOB&&/^Confirmed on this job/.test(String(row.If_not_completed_why||""));
+  return !!row&&row.Fullfillment_Details!==RESULTS_ADDED_LAST_JOB&&/^Confirmed on this job/.test(String(row.Confirmed_This_Visit||""));
 }
 // Zoho could not say which reasons are from last time: keep the marks this
 // phone already had, so work never jumps to Done because of a failed read.
@@ -1573,7 +1573,7 @@ function resultsChunk(arr,size){
 // Keys inside the results_cache store. Never localStorage: that space belongs
 // to History, drafts and the deal cache (Local storage rules).
 function resultsCacheKey(base,dealId){return dealId?base+":"+dealId:base;}
-var RESULTS_DEAL_ROW_FIELDS=["id","Assets","Certificate","Report","LS_Drawdown_Result","Fullfillment_Details","If_not_completed_why","Last_Reason"];
+var RESULTS_DEAL_ROW_FIELDS=["id","Assets","Certificate","Report","LS_Drawdown_Result","Fullfillment_Details","Confirmed_This_Visit","Last_Reason"];
 var RESULTS_EQUIP_FIELDS=["id","Name","CAC_Asset_ID","Serial_Number","Engineering_Units","Empty_Distance","Span_Distance","PV_Zero","PV_Span","Instrument_Resolution_Increment_Amount","Model_AI_Specs","Frequency","Account",
   "Cal_Tolerance_Standard","Cal_Tolerance_Percent","Cal_Tolerance_Basis","Cal_Required_Resolution","Cal_Requirement_Source","Cal_Requirement_Date"];
 // Customer default calibration requirements: the Cal_Requirements subform on
@@ -1785,14 +1785,14 @@ async function resultsConfirmLastReason(rowId){
     if(A.resultsDealIdLoaded===dealId){
       row=find();
       if(row){
-        row.If_not_completed_why=j.note||"Confirmed on this job";
+        row.Confirmed_This_Visit=j.note||"Confirmed on this job";
         var st=A.resultsDownload||{};
         await fpIdbResultsPutMany([{key:resultsCacheKey("deal_assets",dealId),downloadedAt:st.downloadedAt||new Date().toISOString(),data:A.resultsDealAssets,failedIds:st.failedIds||{},failedStages:st.failedStages||[]}]);
         renderResultsLists();
       }
     }
     showToast("Saved — not done this visit",3000);
-  }catch(e){showToast("Not saved: "+((e&&e.message)||e)+" The asset stays in To do.",7000);}
+  }catch(e){showToast("Not saved: "+String((e&&e.message)||e).replace(/[.\s]+$/,"")+". The asset stays in To do.",7000);}
   finally{delete _resultsConfirming[rowId];}
 }
 function resultsRowHtml(r,isDone){
