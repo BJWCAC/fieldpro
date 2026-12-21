@@ -1,6 +1,38 @@
 const https = require("https");
 const crypto = require("crypto");
-var PROXY_BUILD = "299";
+var PROXY_BUILD = "300";
+
+// Reasons carried over from the last visit (docs/RESULTS_TAB_DESIGN.md, "Reasons
+// from last time"). The weekly Recurring Work check copies the Recurring Work
+// list's Fulfillment_Details (one L) onto a new deal's Fullfillment_Details (two
+// Ls). A deal row whose reason is still the one on the Recurring Work list gets
+// Last_Reason, so CapStone keeps it in To do. "Added Last Job" is always a
+// carried label: it is never a reason for not doing the asset.
+var ADDED_LAST_JOB = "Added Last Job";
+var CLOSED_DEAL_STAGES = ["Closed/Invoiced", "Completed", "Completed and Shipped", "Cancelled by Customer"];
+function dealRowHasResult(row) {
+  return !!(row && (row.Certificate || row.Report || row.LS_Drawdown_Result));
+}
+function lookupIdOf(v) {
+  if (!v) return "";
+  return typeof v === "object" ? String(v.id || "") : String(v);
+}
+function dealRowsWithReasonOnly(rows) {
+  return (rows || []).filter(function (r) { return r && r.Fullfillment_Details && !dealRowHasResult(r); });
+}
+function markLastReasons(rows, recurringRows) {
+  var last = {};
+  (recurringRows || []).forEach(function (r) {
+    var id = lookupIdOf(r && r.Assets);
+    if (id && r.Fulfillment_Details) last[id] = r.Fulfillment_Details;
+  });
+  dealRowsWithReasonOnly(rows).forEach(function (r) {
+    if (r.Fullfillment_Details === ADDED_LAST_JOB || last[lookupIdOf(r.Assets)] === r.Fullfillment_Details) {
+      r.Last_Reason = r.Fullfillment_Details;
+    }
+  });
+  return rows;
+}
 
 // Warm-instance cache — Zoho access tokens never leave this function.
 var cachedZohoToken = null;
@@ -1458,19 +1490,94 @@ exports.handler = async function(event) {
       if (!resultsDealId) return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: [] }) };
       var dealAssetsResult = await req({
         hostname: "www.zohoapis.com",
-        path: "/crm/v3/Deals/" + encodeURIComponent(resultsDealId) + "?fields=Assets_and_Checklist",
+        path: "/crm/v3/Deals/" + encodeURIComponent(resultsDealId) + "?fields=Assets_and_Checklist,Recurring_Work_Lookup,Stage",
         method: "GET",
         headers: { "Authorization": "Zoho-oauthtoken " + token }
       });
       if (dealAssetsResult.status < 200 || dealAssetsResult.status >= 300) {
         return { statusCode: dealAssetsResult.status, headers: h, body: dealAssetsResult.body };
       }
-      var dealAssetRows = [];
+      var dealAssetRows = [], dealAssetRec = {};
       try {
-        var dealAssetRec = (JSON.parse(dealAssetsResult.body).data || [])[0] || {};
+        dealAssetRec = (JSON.parse(dealAssetsResult.body).data || [])[0] || {};
         dealAssetRows = Array.isArray(dealAssetRec.Assets_and_Checklist) ? dealAssetRec.Assets_and_Checklist : [];
       } catch (dae) {}
-      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: dealAssetRows }) };
+      // One more read, only when an open recurring deal has a reason with no
+      // result. If it fails the asset list still loads; last_reasons_ok:false
+      // tells CapStone to keep the marks it already had.
+      var lastReasonsOk = true;
+      if (CLOSED_DEAL_STAGES.indexOf(dealAssetRec.Stage) < 0 && dealRowsWithReasonOnly(dealAssetRows).length) {
+        var recurringId = lookupIdOf(dealAssetRec.Recurring_Work_Lookup), recurringRows = [];
+        if (recurringId) {
+          try {
+            var recurringResult = await req({
+              hostname: "www.zohoapis.com",
+              path: "/crm/v3/Recurring_Work/" + encodeURIComponent(recurringId) + "?fields=Assets_and_Products",
+              method: "GET",
+              headers: { "Authorization": "Zoho-oauthtoken " + token }
+            });
+            var recurringRec = recurringResult.status === 200 ? (JSON.parse(recurringResult.body).data || [])[0] : null;
+            if (recurringRec && Array.isArray(recurringRec.Assets_and_Products)) recurringRows = recurringRec.Assets_and_Products;
+            else lastReasonsOk = false;
+          } catch (rwe) { lastReasonsOk = false; }
+        }
+        markLastReasons(dealAssetRows, recurringRows);
+      }
+      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: dealAssetRows, last_reasons_ok: lastReasonsOk, proxy_build: PROXY_BUILD }) };
+    }
+
+    // The tech says a reason carried over from last time is still true on this
+    // visit. Writes one hidden field (Fulfillment Notes) on one row, by row id,
+    // then reads it back. Never touches the reason, a result, or another row.
+    if (data.action === "confirm_deal_row_reason") {
+      var confirmDealId = String(data.deal_id || "").trim();
+      var confirmRowId = String(data.row_id || "").trim();
+      var confirmReason = String(data.reason || "").trim();
+      var confirmFail = function (code, error) {
+        return { statusCode: code, headers: h, body: JSON.stringify({ ok: false, error: error, proxy_build: PROXY_BUILD }) };
+      };
+      if (!confirmDealId || !confirmRowId || !confirmReason) return confirmFail(400, "Missing deal, row or reason");
+      if (confirmReason === ADDED_LAST_JOB) return confirmFail(400, "Added Last Job is not a reason to skip an asset");
+      var readConfirmRows = async function () {
+        var got = await req({
+          hostname: "www.zohoapis.com",
+          path: "/crm/v3/Deals/" + encodeURIComponent(confirmDealId) + "?fields=Assets_and_Checklist",
+          method: "GET",
+          headers: { "Authorization": "Zoho-oauthtoken " + token }
+        });
+        if (got.status !== 200) throw new Error("Zoho could not read the deal (HTTP " + got.status + ")");
+        var rec = (JSON.parse(got.body).data || [])[0] || {};
+        return Array.isArray(rec.Assets_and_Checklist) ? rec.Assets_and_Checklist : [];
+      };
+      var findConfirmRow = function (list) {
+        return list.filter(function (r) { return r && String(r.id) === confirmRowId; })[0];
+      };
+      try {
+        var beforeRows = await readConfirmRows();
+        var beforeRow = findConfirmRow(beforeRows);
+        if (!beforeRow) return confirmFail(409, "This asset is no longer on the deal — Refresh from Zoho");
+        if (dealRowHasResult(beforeRow)) return confirmFail(409, "This asset already has a result on this deal — Refresh from Zoho");
+        if (beforeRow.Fullfillment_Details !== confirmReason) return confirmFail(409, "The reason was changed in Zoho — Refresh from Zoho");
+        var who = String(data.technician || "").replace(/\s+/g, " ").trim().slice(0, 60);
+        var when = String(data.date || "").replace(/[^0-9\/]/g, "").slice(0, 10);
+        var confirmNote = "Confirmed on this job" + (when ? " " + when : "") + (who ? " by " + who : "");
+        var confirmPayload = JSON.stringify({ data: [{ Assets_and_Checklist: [{ id: confirmRowId, If_not_completed_why: confirmNote }] }], trigger: [] });
+        var confirmPut = await req({
+          hostname: "www.zohoapis.com",
+          path: "/crm/v8/Deals/" + encodeURIComponent(confirmDealId),
+          method: "PUT",
+          headers: { "Authorization": "Zoho-oauthtoken " + token, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(confirmPayload) }
+        }, confirmPayload);
+        if (confirmPut.status < 200 || confirmPut.status >= 300) return confirmFail(502, "Zoho did not save it (HTTP " + confirmPut.status + ")");
+        var afterRows = await readConfirmRows();
+        var afterRow = findConfirmRow(afterRows);
+        if (!afterRow || afterRow.If_not_completed_why !== confirmNote || afterRows.length < beforeRows.length) {
+          return confirmFail(502, "Zoho did not keep the change — check the deal in Zoho");
+        }
+        return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, note: confirmNote, proxy_build: PROXY_BUILD }) };
+      } catch (ce) {
+        return confirmFail(502, (ce && ce.message) || "Could not confirm the reason");
+      }
     }
 
     if (data.action === "get_equipment_batch") {

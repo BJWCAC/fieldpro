@@ -28,6 +28,17 @@ Deal (the job)
 - **Results 2 (`CustomModule6`) is being phased out.** No records dated after 2026-06-30. The tab never creates one and there is no deal-row lookup for it.
 - Every deal row ends in one of two states: a linked result, or a `Fullfillment_Details` reason. That gives the deal a live count (`37 of 51 done`).
 
+### Reasons from last time (v429, Brad, 2026-12-21)
+
+The Recurring Work asset list has its own `Fulfillment_Details` (one L): what happened to the asset on the last job. It is copied to a new recurring job's `Fullfillment_Details` (two Ls) so the tech knows. A copied reason is **not** this visit's answer.
+
+- **Which reasons are from last time:** `get_deal_assets` compares each row that has a reason and no result with the job's Recurring Work list. Same reason for the same asset → the row gets `Last_Reason`. `Added Last Job` always does. Closed jobs are not checked. This adds one Zoho read, only when there is a reason to check.
+- **To do:** a row with `Last_Reason` stays in To do and shows `Last time: <reason>`, or `Added last job`. It opens like any other To do row.
+- **It moves to Done when** it gets a result, the reason is changed to a different one, or the tech taps **Still not doing it**.
+- **Still not doing it** needs signal. `confirm_deal_row_reason` writes `Confirmed on this job <date> by <tech>` to the hidden `If_not_completed_why` (Fulfillment Notes) on that one row and reads it back. It is refused if the reason changed or the asset already has a result. `Added Last Job` can't be confirmed: do the asset, or pick a real reason.
+- **Picking the same reason again in Zoho** looks the same as the copied one, so the asset stays in To do until the tech confirms it in CapStone.
+- **If the Recurring Work read fails,** the list still loads and the phone keeps the marks it already had.
+
 ---
 
 ## Accepted calls
@@ -357,6 +368,7 @@ New actions. COQL is not used (separate OAuth scope).
 | `get_equipment_batch` | Up to 100 `Equipments` ids per call (GET `Equipments?ids=`), with the fields listed under Offline download. |
 | `get_last_results` | Up to 10 `Equipments` ids per call. For each: newest record in `Certificates` (`Asset`), `Results1`, `LS_Drawdown`, `CustomModule6` (all three use `Asset_Main_Details_Lookup`) by `Date_Performed`. Returns module, id, date, and the full Certificate with `Input` and `Output` rows when that is the newest. One asset's failure is returned for that asset and does not fail the batch. |
 | `get_standards` | GET `Internal_Assets` with `Name`, `Internal_Asset_Name`, `Brand`, `Part_Number`, `Serial_Number`, `Description`, `Users`, `Use_Status`, `Calibration_Due_Date`. Also returns use counts for the Standards list: GET `Certificates` with `Standard_1`, `Standard_2`, `Standard_3`, `Technician`, `Date_Performed`, newest first in pages of 200, stopping at 365 days (about 3 pages today); returns, per standard id, the total and a count per Technician user id, plus `technicianNames` (user id → full name, proxy build 299). |
+| `confirm_deal_row_reason` | Records that a reason carried over from the last visit is still true: one hidden field on one row, read back (proxy build 300). See Reasons from last time. |
 | `get_results_picklists` | Choices for `Tolerance_Standard_Used`, `Instrument_Type`, and the deal row's `Fullfillment_Details`, from Zoho field metadata, each as `{actual, display}` (proxy build 299; `-None-` and unused values left out). |
 | `create_certificate` | POST `Certificates` with `Input` and `Output` rows. |
 | `update_certificate` | PUT changed fields and rows. Existing subform rows are sent with their row `id`. |
@@ -553,12 +565,12 @@ If adopted later, the LS Drawdown Deal-field layout step and the multi-pump deci
 
 ## Open items — settle before or during the build
 
-1. **Deal subform write shape.** `link_equipment_to_deal` reads all rows and PUTs all rows back — the same pattern that can put old values back. Test on a copy deal whether a PUT containing only one row (`id` + `Certificate`) leaves the other rows untouched. If yes, `set_deal_row_result` sends one row. If no, it re-reads immediately before writing and sends back only `id` plus the changed field for every row. Either way, read back and retry (rule 3); the repair step (rule 4) is the backstop. Change `link_equipment_to_deal` to the same pattern.
+1. **Deal subform write shape.** `link_equipment_to_deal` reads all rows and PUTs all rows back — the same pattern that can put old values back. Test on a copy deal whether a PUT containing only one row (`id` + `Certificate`) leaves the other rows untouched. If yes, `set_deal_row_result` sends one row. If no, it re-reads immediately before writing and sends back only `id` plus the changed field for every row. Either way, read back and retry (rule 3); the repair step (rule 4) is the backstop. Change `link_equipment_to_deal` to the same pattern. **Answered 2026-12-21:** updating one row by its `id` through Zoho's API left the other 18 rows of job 5080 and the other 62 of job 4928 untouched.
 2. **Fields the proxy already writes — answered 2026-12-04.** Both still exist on `Assets_and_Checklist` and accept API writes, but neither is on any layout, so nobody sees them in Zoho:
     - `Instrument_Description` (label Instrument Description): last filled March 2022.
     - `If_not_completed_why` (label Fulfillment Notes, tooltip "If asset was not completed, why?"): last filled June 2025. The `Fullfillment_Details` picklist replaced it from April 2025.
     - None of the 1,983 deal rows added since 2025-10-01 holds CapStone's text (`Added from CapStone`, `Replaced instrument during this visit.`) in either field.
-    - Build: when `link_equipment_to_deal` changes to the one-row pattern (item 1), it stops sending both fields. The Results tab never writes them.
+    - Build: when `link_equipment_to_deal` changes to the one-row pattern (item 1), it stops sending both fields. The Results tab writes only one thing there: the `Confirmed on this job` note in `If_not_completed_why` (Reasons from last time, v429).
     - Assets tab deal note — decided (Brad, 2026-12-04): the **Deal Asset Notes** box (`asset-deal-notes`) and the replacement details built by `assetDealDescription()` go to the deal as a Zoho Note (existing `save_note`), not to the asset row. A note is written only when the tech typed one or the asset is a replacement; the old `Added from CapStone` default is dropped. Offline, the note queues in Pending Sync with the link. Part of the Assets fixes.
 3. **Certificate name — answered 2026-12-04.** Zoho builds it (Brad): the workflow rule **Create Certificates Name** runs on every create and names the record `<Certificate_Number> <asset name>` (CERT1772, created 2026-12-01, became `CERT1772 AMD2575 Effluent Flow Discharge 2 1 Other Flow Meter Propeller`). A second rule, **Create Certificate Name**, also runs on create.
     - `Name` is still a required text field, so `create_certificate` sends the asset's name as a placeholder and never sets `Name` again. The create must not turn off workflow triggers.
