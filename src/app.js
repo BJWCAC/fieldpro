@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="433";
+var FP_VERSION="434";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1105,13 +1105,16 @@ function applyTranscriptFromRecord(r){
 }
 // Lightweight photo metadata (everything except the heavy display data URL).
 function fpPhotoMeta(p){
-  return{id:p.id,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};
+  return{id:p.id,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:!!p.hideInReport};
 }
 // Photo object for localStorage: drop display when the bytes are safely in
 // IndexedDB, otherwise keep it inline so nothing is ever lost.
 // Report framing choices (src/photo-framing.js). A null frame is a real value:
 // the tech chose the whole photo. Photos saved before v432 have neither field.
 function fpPhotoFrameField(f){return typeof fpNormalizeFrame==="function"?fpNormalizeFrame(f):(f&&typeof f==="object"?{x:+f.x||0,y:+f.y||0,w:+f.w||1,h:+f.h||1}:null);}
+// Marks drawn on a photo (src/photo-framing.js). An empty list is a real value:
+// marks the tech removed must not come back.
+function fpPhotoMarksField(m){return typeof fpNormalizeMarks==="function"?fpNormalizeMarks(m):(Array.isArray(m)?m.map(function(k){return Object.assign({},k);}):[]);}
 function fpPhotoForStorage(p){
   var meta=fpPhotoMeta(p);
   if(fpIdbIsPersisted(p.id)){meta.display="";meta.idb=1;}
@@ -2269,7 +2272,7 @@ function historyRecordMissingPhotoCount(r){
 // not save at all, so losing image bytes beats losing the whole report.
 function stripHistoryPhotoDisplay(photo,force){
   var keep=!force&&fpHasPhotoDisplay(photo.display)&&!(photo.id&&fpIdbIsPersisted(photo.id));
-  return{id:photo.id,display:keep?photo.display:"",idb:(photo.id&&fpIdbIsPersisted(photo.id))?1:0,label:photo.label||"",desc:photo.desc||"",time:photo.time,w:photo.w||0,h:photo.h||0,aiDesc:photo.aiDesc||"",synthesis:photo.synthesis||"",syncStatus:photo.syncStatus||"not_synced",syncMessage:photo.syncMessage||"",savedToPhone:!!photo.savedToPhone,phoneFileName:photo.phoneFileName||"",phoneSource:photo.phoneSource||"",wdUrl:photo.wdUrl||"",frame:fpPhotoFrameField(photo.frame),hideInReport:!!photo.hideInReport};
+  return{id:photo.id,display:keep?photo.display:"",idb:(photo.id&&fpIdbIsPersisted(photo.id))?1:0,label:photo.label||"",desc:photo.desc||"",time:photo.time,w:photo.w||0,h:photo.h||0,aiDesc:photo.aiDesc||"",synthesis:photo.synthesis||"",syncStatus:photo.syncStatus||"not_synced",syncMessage:photo.syncMessage||"",savedToPhone:!!photo.savedToPhone,phoneFileName:photo.phoneFileName||"",phoneSource:photo.phoneSource||"",wdUrl:photo.wdUrl||"",frame:fpPhotoFrameField(photo.frame),marks:fpPhotoMarksField(photo.marks),hideInReport:!!photo.hideInReport};
 }
 function clearCaptureDraftStorage(){
   try{localStorage.removeItem("fp_capture_draft");}catch(e){}
@@ -2358,7 +2361,7 @@ function historyValueIsEmpty(v){
 // technician's own description but not always the AI observation and synthesis,
 // so a background save from there can describe the same photo with less text.
 var HISTORY_PHOTO_TEXT_KEYS=["desc","label","aiDesc","synthesis"];
-var HISTORY_PHOTO_CHOICE_KEYS=["frame","hideInReport"];
+var HISTORY_PHOTO_CHOICE_KEYS=["frame","hideInReport","marks"];
 // A WorkDrive link stays once a file is up: a re-save that does not carry it
 // (an older copy, a View-mode autosave) never drops it.
 var HISTORY_FILE_LINK_KEYS=["wdUrl"];
@@ -11900,7 +11903,7 @@ async function generate(){
     // Fresh report text — the Deal PDF for this copy name must be replaced
     // instead of leaving the previously attached copy in place.
     A.dealPdfStale=true;
-    var savedPhotos=photoSrc.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});
+    var savedPhotos=photoSrc.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:!!p.hideInReport};});
     await addAiPhotoNotes(savedPhotos,{});
     // Capture keeps its own objects for the same photos, so hand the notes back
     // the way Update Photos does. Otherwise the next background History save,
@@ -11934,7 +11937,7 @@ async function generate(){
     }else{A.uploadPromise=null;}
     if(!A.autoSaveZoho||!A.sel){
       try{
-        var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
+        var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos,reportCopyLabel());
         var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
         doc.save(reportPdfFileName(A.sel?A.sel.Account_Name:"",new Date(),reportCopyLabel()));
       }catch(e){}
@@ -12044,7 +12047,7 @@ function renderReport(){
       var title=off?"Not in the PDF — "+esc(p.time||""):"Photo "+num+" — "+esc(p.time||"");
       var ctl="<div class='pf-card-ctl'><div class='tog-row pf-incl' role='switch' aria-checked='"+(off?"false":"true")+"' onclick=\"fpSetPhotoInReport('"+esc(p.id)+"',"+(off?"true":"false")+")\"><div class='tog"+(off?"":" on")+"'><div class='tog-thumb'></div></div><div>Show in report</div></div>"+
         "<button type='button' class='bw bsm' onclick=\"fpOpenFrameEditor('"+esc(p.id)+"')\">Adjust Photo</button></div>";
-      return "<div class='pgcard"+(off?" pf-off":"")+"'>"+fpPhotoImgHtml(p,off?"Photo not in the PDF":"Photo "+num)+"<div class='pgbody'>"+ctl+"<div class='pgblk'><div style='font-size:10px;color:var(--amber);font-weight:700;letter-spacing:.08em;margin-bottom:5px;text-transform:uppercase'>"+title+"</div></div>"+
+      return "<div class='pgcard"+(off?" pf-off":"")+"'>"+fpPhotoImgHtml(p,off?"Photo not in the PDF":"Photo "+num,{customer:customerSafe})+"<div class='pgbody'>"+ctl+"<div class='pgblk'><div style='font-size:10px;color:var(--amber);font-weight:700;letter-spacing:.08em;margin-bottom:5px;text-transform:uppercase'>"+title+"</div></div>"+
       "<div class='pgblk'><div style='font-size:10px;color:var(--amber);font-weight:700;letter-spacing:.08em;margin-bottom:5px;text-transform:uppercase'>Your Description</div>"+(p.desc?"<div style='font-size:13px;color:var(--amber);line-height:1.6'>"+esc(p.desc)+"</div>":"<div style='font-size:11px;color:var(--dim);font-style:italic'>No description</div>")+"</div>"+
       // The AI Observation block is left off a customer copy on screen because it
       // is left off the PDF, so what the technician reviews is what is sent.
@@ -13702,7 +13705,7 @@ async function loadHistoryRecordIntoCapture(r){
   if(!r)return false;
   var pd=await fpHydratePhotoData(r.photoData||[]);
   warnRestoredPhotosMissing(pd,(r.photoData||[]).length);
-  A.reportPhotos=pd;A.photos=pd.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc,time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});
+  A.reportPhotos=pd;A.photos=pd.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc,time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:!!p.hideInReport};});
   fpIdbPutPhotos(pd);
   A.report=r.report||"";
   setReportTechnician(r.technician||"");
@@ -13790,7 +13793,7 @@ async function updateReportPhotos(){
     (A.reportPhotos||[]).forEach(function(p){if(p&&p.id)prev[p.id]=p;});
     var savedPhotos=A.photos.map(function(p){
       var old=prev[p.id]||{};
-      return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||old.aiDesc||"",synthesis:p.synthesis||old.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};
+      return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||old.aiDesc||"",synthesis:p.synthesis||old.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:!!p.hideInReport};
     });
     var added=await addAiPhotoNotes(savedPhotos,{onlyMissing:true});
     A.reportPhotos=savedPhotos;
@@ -13847,7 +13850,7 @@ function historyRecordPhotoIds(r){return(r&&Array.isArray(r.photoData)?r.photoDa
 function historyRecordBlobKeys(r){var ids=historyRecordPhotoIds(r);if(r&&r.videoId)ids.push(r.videoId);if(r&&r.audioId)ids.push(r.audioId);if(r&&Array.isArray(r.videos))r.videos.forEach(function(v){if(v){if(v.vidKey)ids.push(v.vidKey);if(v.audioKey)ids.push(v.audioKey);}});return ids;}
 function permDeleteHist(i){if(!confirm("Permanently delete?"))return;var h=getHistory();var ids=historyRecordBlobKeys(h[i]);h.splice(i,1);localStorage.setItem("fp_history",JSON.stringify(h));deleteUnreferencedHistoryBlobs(ids,h);renderHistory();}
 function shareHist(i){var h=getHistory();var r=h[i];if(!r)return;A.report=r.report;setReportTechnician(r.technician||"");applyReportCopyFromRecord(r);A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);openShare();}
-async function dlHistPDF(i){var h=getHistory();var r=h[i];if(!r)return;var pd=await fpHydratePhotoData(r.photoData||[]);var copy=reportCopyLabelFromRecord(r);var pdfPhotos=await fpPdfPhotos(pd,true);var doc=buildPDF(r.report,dealFromRecord(r),pdfPhotos,restoreLocationFromRecord(r),r.technician||"",copy);doc.save(reportPdfFileName(r.account,r.date,copy));}
+async function dlHistPDF(i){var h=getHistory();var r=h[i];if(!r)return;var pd=await fpHydratePhotoData(r.photoData||[]);var copy=reportCopyLabelFromRecord(r);var pdfPhotos=await fpPdfPhotos(pd,true,copy);var doc=buildPDF(r.report,dealFromRecord(r),pdfPhotos,restoreLocationFromRecord(r),r.technician||"",copy);doc.save(reportPdfFileName(r.account,r.date,copy));}
 
 // SETTINGS STORAGE
 function getStorageSize(){var total=0;try{for(var k in localStorage){if(localStorage.hasOwnProperty(k))total+=localStorage[k].length+k.length;}}catch(e){}return(total*2/1024/1024).toFixed(2);}
@@ -13919,7 +13922,7 @@ function updateStorageInfo(){var e=el("storage-info");if(!e)return;var h=getHist
 function renderCorrections(){var e=el("corrections-list");if(!e)return;}
 async function exportHistory(){var h=getHistory();if(!h.length){alert("No history");return;}var hydrated=[];for(var i=0;i<h.length;i++){var r=h[i];if(Array.isArray(r.photoData)&&r.photoData.length){var pd=await fpHydratePhotoData(r.photoData);r=Object.assign({},r,{photoData:pd});}hydrated.push(r);}var data=JSON.stringify({app:"CapStone",exported:new Date().toISOString(),version:1,history:hydrated},null,2);var blob=new Blob([data],{type:"application/json"});var url=URL.createObjectURL(blob);var a=document.createElement("a");a.href=url;a.download="capstone-history-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);}
 function importHistory(input){var file=input.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(e){try{var data=JSON.parse(e.target.result);if(!data.history||!Array.isArray(data.history)){alert("Invalid file");return;}var existing=getHistory();var existingIds=new Set(existing.map(function(r){return r.id;}));var toAdd=data.history.filter(function(r){return!existingIds.has(r.id);});var merged=toAdd.concat(existing).sort(function(a,b){return new Date(b.date)-new Date(a.date);});var toPut=[];toAdd.forEach(function(r){if(Array.isArray(r.photoData))r.photoData.forEach(function(p){if(fpHasPhotoDisplay(p.display))toPut.push(p);});});fpIdbPutPhotos(toPut).then(function(){var out=merged.map(function(r){if(Array.isArray(r.photoData))return Object.assign({},r,{photoData:r.photoData.map(fpPhotoForStorage)});return r;});try{localStorage.setItem("fp_history",JSON.stringify(out));}catch(err){try{localStorage.setItem("fp_history",JSON.stringify(merged));}catch(e2){}}renderHistory();updateStorageInfo();alert("Imported "+toAdd.length+" reports.");});}catch(err){alert("Could not read file");}};reader.readAsText(file);input.value="";}
-function clearOldPhotos(){if(!requireCap("destructive"))return;if(!confirm("Remove photos and videos from reports older than 7 days?"))return;var h=getHistory();var cutoff=Date.now()-(7*24*60*60*1000);var count=0;var delIds=[];h=h.map(function(r){var old=new Date(r.date).getTime()<cutoff;var hasPhotoBytes=r.photoData&&r.photoData.some(function(p){return p.display||p.idb;});var hasVid=!!r.videoId||!!r.audioId||(Array.isArray(r.videos)&&r.videos.length>0);if(old&&(hasPhotoBytes||hasVid)){count++;r=Object.assign({},r);if(hasPhotoBytes)r.photoData=r.photoData.map(function(p){if(p&&p.id)delIds.push(p.id);return{id:p.id,display:"",idb:0,label:p.label||"",desc:p.desc,time:p.time,w:p.w,h:p.h,aiDesc:p.aiDesc,synthesis:p.synthesis,wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});if(r.videoId){delIds.push(r.videoId);r.videoId=null;r.hasVideo=false;r.videoSize=0;}if(r.audioId){delIds.push(r.audioId);r.audioId=null;r.audioSize=0;}if(Array.isArray(r.videos)&&r.videos.length){r.videos.forEach(function(v){if(v){if(v.vidKey)delIds.push(v.vidKey);if(v.audioKey)delIds.push(v.audioKey);}});r.videos=[];r.hasVideo=false;}}return r;});localStorage.setItem("fp_history",JSON.stringify(h));deleteUnreferencedHistoryBlobs(delIds,h);renderHistory();updateStorageInfo();alert("Removed photos/videos from "+count+" older reports.");}
+function clearOldPhotos(){if(!requireCap("destructive"))return;if(!confirm("Remove photos and videos from reports older than 7 days?"))return;var h=getHistory();var cutoff=Date.now()-(7*24*60*60*1000);var count=0;var delIds=[];h=h.map(function(r){var old=new Date(r.date).getTime()<cutoff;var hasPhotoBytes=r.photoData&&r.photoData.some(function(p){return p.display||p.idb;});var hasVid=!!r.videoId||!!r.audioId||(Array.isArray(r.videos)&&r.videos.length>0);if(old&&(hasPhotoBytes||hasVid)){count++;r=Object.assign({},r);if(hasPhotoBytes)r.photoData=r.photoData.map(function(p){if(p&&p.id)delIds.push(p.id);return{id:p.id,display:"",idb:0,label:p.label||"",desc:p.desc,time:p.time,w:p.w,h:p.h,aiDesc:p.aiDesc,synthesis:p.synthesis,wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:!!p.hideInReport};});if(r.videoId){delIds.push(r.videoId);r.videoId=null;r.hasVideo=false;r.videoSize=0;}if(r.audioId){delIds.push(r.audioId);r.audioId=null;r.audioSize=0;}if(Array.isArray(r.videos)&&r.videos.length){r.videos.forEach(function(v){if(v){if(v.vidKey)delIds.push(v.vidKey);if(v.audioKey)delIds.push(v.audioKey);}});r.videos=[];r.hasVideo=false;}}return r;});localStorage.setItem("fp_history",JSON.stringify(h));deleteUnreferencedHistoryBlobs(delIds,h);renderHistory();updateStorageInfo();alert("Removed photos/videos from "+count+" older reports.");}
 function clearAllHistory(){if(!requireCap("destructive"))return;if(!confirm("Delete ALL history? Cannot be undone."))return;var delIds=[];getHistory().forEach(function(r){delIds=delIds.concat(historyRecordBlobKeys(r));});localStorage.removeItem("fp_history");if(delIds.length)fpIdbDeletePhotos(delIds);renderHistory();updateStorageInfo();}
 
 // SHARE
@@ -13936,7 +13939,7 @@ async function dlPDF(){
   if(!requireReportCopyName())return;
   var btn=el("pdf-btn");if(btn){btn.disabled=true;btn.textContent="Building PDF...";}
   try{
-    var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
+    var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos,reportCopyLabel());
     var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
     doc.save(reportPdfFileName(A.sel?A.sel.Account_Name:"",new Date(),reportCopyLabel()));
     if(btn){btn.textContent="PDF Saved!";btn.className="bs-lg";setTimeout(function(){btn.textContent="Download PDF";btn.className="bw-lg";btn.disabled=false;},3000);}
