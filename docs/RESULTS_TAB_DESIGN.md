@@ -57,6 +57,7 @@ The Recurring Work asset list has its own `Fulfillment_Details` (one L): what ha
 | Reading order | **Pass order for every calibration:** all As Found readings first, then the adjustment, then all As Left readings. Not point by point. |
 | Readings | Input and Output are two sections of one result. Either may be empty. **Add reading** / remove on both. |
 | Photos | Evidence, not data. AI reads the display and pre-fills; the tech confirms or corrects. Typing a value without a photo is allowed. |
+| Adjust Photo | Every reading photo gets the shared **Adjust Photo** editor (Crop and Draw, `src/photo-framing.js`) when the readings screens are built: register a source with `fpRegisterPhotoSource()` and show pictures through `fpPhotoView()`. The AI reads the whole original; the label-scan photo gets no editor. (v435) |
 | Read from meter | A **Read from meter** button beside **Read from photo** on every point-entry screen, built but hidden until the ESP32 meter exists. See Read from meter. |
 | Tolerance | Zoho's subform formulas are the authority. CapStone shows a preview only. |
 | Tolerance basis | **Percent of span when the spec says so**, otherwise percent of reading. A zero point then gets a real tolerance. Needs a Zoho change — see Tolerance basis. |
