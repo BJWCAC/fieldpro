@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="431";
+var FP_VERSION="432";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1104,10 +1104,13 @@ function applyTranscriptFromRecord(r){
 }
 // Lightweight photo metadata (everything except the heavy display data URL).
 function fpPhotoMeta(p){
-  return{id:p.id,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||""};
+  return{id:p.id,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};
 }
 // Photo object for localStorage: drop display when the bytes are safely in
 // IndexedDB, otherwise keep it inline so nothing is ever lost.
+// Report framing choices (src/photo-framing.js). A null frame is a real value:
+// the tech chose the whole photo. Photos saved before v432 have neither field.
+function fpPhotoFrameField(f){return typeof fpNormalizeFrame==="function"?fpNormalizeFrame(f):(f&&typeof f==="object"?{x:+f.x||0,y:+f.y||0,w:+f.w||1,h:+f.h||1}:null);}
 function fpPhotoForStorage(p){
   var meta=fpPhotoMeta(p);
   if(fpIdbIsPersisted(p.id)){meta.display="";meta.idb=1;}
@@ -2265,7 +2268,7 @@ function historyRecordMissingPhotoCount(r){
 // not save at all, so losing image bytes beats losing the whole report.
 function stripHistoryPhotoDisplay(photo,force){
   var keep=!force&&fpHasPhotoDisplay(photo.display)&&!(photo.id&&fpIdbIsPersisted(photo.id));
-  return{id:photo.id,display:keep?photo.display:"",idb:(photo.id&&fpIdbIsPersisted(photo.id))?1:0,label:photo.label||"",desc:photo.desc||"",time:photo.time,w:photo.w||0,h:photo.h||0,aiDesc:photo.aiDesc||"",synthesis:photo.synthesis||"",syncStatus:photo.syncStatus||"not_synced",syncMessage:photo.syncMessage||"",savedToPhone:!!photo.savedToPhone,phoneFileName:photo.phoneFileName||"",phoneSource:photo.phoneSource||""};
+  return{id:photo.id,display:keep?photo.display:"",idb:(photo.id&&fpIdbIsPersisted(photo.id))?1:0,label:photo.label||"",desc:photo.desc||"",time:photo.time,w:photo.w||0,h:photo.h||0,aiDesc:photo.aiDesc||"",synthesis:photo.synthesis||"",syncStatus:photo.syncStatus||"not_synced",syncMessage:photo.syncMessage||"",savedToPhone:!!photo.savedToPhone,phoneFileName:photo.phoneFileName||"",phoneSource:photo.phoneSource||"",frame:fpPhotoFrameField(photo.frame),hideInReport:!!photo.hideInReport};
 }
 function clearCaptureDraftStorage(){
   try{localStorage.removeItem("fp_capture_draft");}catch(e){}
@@ -2354,6 +2357,7 @@ function historyValueIsEmpty(v){
 // technician's own description but not always the AI observation and synthesis,
 // so a background save from there can describe the same photo with less text.
 var HISTORY_PHOTO_TEXT_KEYS=["desc","label","aiDesc","synthesis"];
+var HISTORY_PHOTO_CHOICE_KEYS=["frame","hideInReport"];
 function mergeHistoryPhotoData(existing,incoming){
   if(!Array.isArray(incoming))return incoming;
   var byId={};
@@ -2364,6 +2368,12 @@ function mergeHistoryPhotoData(existing,incoming){
     var out=Object.assign({},p);
     HISTORY_PHOTO_TEXT_KEYS.forEach(function(k){
       if(historyValueIsEmpty(out[k])&&!historyValueIsEmpty(old[k]))out[k]=old[k];
+    });
+    // Framing choices are not text: a null frame the tech set (Show Whole
+    // Photo) is a real value and wins. Only a copy that never carried the
+    // field at all leaves the stored choice alone.
+    HISTORY_PHOTO_CHOICE_KEYS.forEach(function(k){
+      if(!Object.prototype.hasOwnProperty.call(p,k)&&Object.prototype.hasOwnProperty.call(old,k))out[k]=old[k];
     });
     return out;
   });
@@ -3247,7 +3257,7 @@ function newProject(){
 }
 function clearCapture(){
   clearCaptureDraft();
-  A.photos=[];A.reportPhotos=[];A.reportTechnician="";A.dealPdfAttached=false;A.dealPdfAttachments={};A.dealPdfStale=false;A.lastSaveResult=null;A.lastSaveIssue=null;A.location=null;A.report="";A.sel=null;A.wo=null;A.woForm=null;if(typeof hideWoRecord==="function")hideWoRecord();A.videoBlob=null;A.videoChunks=[];A.videoId=null;A.videoMime="";A.videoSize=0;A.videoName="";A.audioBlob=null;A.audioChunks=[];A.audioId=null;A.audioMime="";A.audioSize=0;A.transcriptJobId=null;A.transcriptStatus="";stopCaptureTranscriptPolling();A.videos=[];A._recEntry=null;stopVideoTranscriptPolling();A.workdrivePdfUrl=null;A.currentHistoryId=null;A.zohoNoteId=null;
+  A.photos=[];A.reportPhotos=[];A.reportTechnician="";A.dealPdfAttached=false;A.dealPdfAttachments={};A.dealPdfStale=false;A.photoViewStale=false;A.lastSaveResult=null;A.lastSaveIssue=null;A.location=null;A.report="";A.sel=null;A.wo=null;A.woForm=null;if(typeof hideWoRecord==="function")hideWoRecord();A.videoBlob=null;A.videoChunks=[];A.videoId=null;A.videoMime="";A.videoSize=0;A.videoName="";A.audioBlob=null;A.audioChunks=[];A.audioId=null;A.audioMime="";A.audioSize=0;A.transcriptJobId=null;A.transcriptStatus="";stopCaptureTranscriptPolling();A.videos=[];A._recEntry=null;stopVideoTranscriptPolling();A.workdrivePdfUrl=null;A.currentHistoryId=null;A.zohoNoteId=null;
   var pc=el("photo-cards");if(pc)pc.innerHTML="";
   if(el("tx"))el("tx").value="";if(el("tx2"))el("tx2").value="";
   SEC_IDS.forEach(function(id){var e=el(id);if(e)e.value="";});
@@ -8706,11 +8716,14 @@ async function uploadPendingReportNote(item){
   var r=await zohoProxyFetch(payload,30000);
   if(!r.ok){var txt=await r.text();throw new Error("Zoho note "+r.status+": "+txt.substring(0,120));}
 }
+// The photos a report PDF is made from: the Report tab's copies once a report
+// exists, else Capture's. fpPdfPhotos() (src/photo-framing.js) turns them into
+// the pictures that print — every buildPDF() caller goes through it.
+function reportPdfPhotoSource(){return A.reportPhotos&&A.reportPhotos.length>0?A.reportPhotos:(A.photos||[]);}
 async function buildReportPdfPayload(){
   if(!A.report)return null;
-  var pdfPhotos=A.reportPhotos&&A.reportPhotos.length>0?A.reportPhotos:A.photos;
-  if(A.inclPhotos&&pdfPhotos.length>0){await Promise.all(pdfPhotos.map(function(p){return new Promise(function(res){var img=new Image();img.onload=function(){p._rw=img.naturalWidth;p._rh=img.naturalHeight;res();};img.onerror=res;img.src=p.display;});}));}
-  var doc=buildPDF(A.report,A.sel,A.inclPhotos?pdfPhotos:[],A.location,currentTechnicianName(),reportCopyLabel());
+  var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
+  var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
   var b64=(doc.output("datauristring").split(",")[1]||"").trim();
   // Queued uploads reuse the stable per-copy name so a retry replaces the file
   // for this copy instead of adding another duplicate.
@@ -8733,12 +8746,28 @@ function enqueuePendingUpload(item){
   }
   var items=getPendingUploads();items.push(item);savePendingUploads(items);
 }
+// A newer PDF of the same report replaces the copy still waiting in Pending
+// Sync, so an older photo view never uploads after the new one. The new item is
+// queued first; the old one goes only once the new one is in the queue.
+function queuedReportPdfIds(type,dealId,filename){
+  return getPendingUploads().filter(function(i){return i&&i.type===type&&i.dealId===dealId&&i.filename===filename;}).map(function(i){return i.id;});
+}
+function dropQueuedReportPdfs(ids){
+  if(!ids||!ids.length)return;
+  var drop={};ids.forEach(function(id){drop[id]=1;});
+  var items=getPendingUploads(),keys=[];
+  var kept=items.filter(function(i){if(i&&drop[i.id]){if(i.binIdb&&i.binKey)keys.push(i.binKey);return false;}return true;});
+  if(kept.length===items.length)return;
+  savePendingUploads(kept);
+  if(keys.length&&typeof fpIdbDeletePhotos==="function")fpIdbDeletePhotos(keys);
+}
+// A save that delivered the current PDF directly retires any older queued copy.
+function dropSupersededReportPdf(type,dealId,filename){dropQueuedReportPdfs(queuedReportPdfIds(type,dealId,filename));}
 function enqueueReportPdfUpload(type,payload,error){
   if(!payload||!payload.b64)return;
-  var items=getPendingUploads();
-  var exists=items.some(function(i){return i.type===type&&i.dealId===payload.dealId&&i.filename===payload.filename;});
-  if(exists)return;
-  enqueuePendingUpload({type:type,dealId:payload.dealId,folderId:payload.folderId||null,filename:payload.filename,fileB64:payload.b64,mimeType:"application/pdf",assetLabel:type==="deal_pdf"?"Deal PDF attachment":"WorkDrive report PDF",error:error||""});
+  var older=queuedReportPdfIds(type,payload.dealId,payload.filename);
+  var q=enqueuePendingUpload({type:type,dealId:payload.dealId,folderId:payload.folderId||null,filename:payload.filename,fileB64:payload.b64,mimeType:"application/pdf",assetLabel:type==="deal_pdf"?"Deal PDF attachment":"WorkDrive report PDF",error:error||""});
+  return Promise.resolve(q).then(function(){dropQueuedReportPdfs(older);});
 }
 async function uploadPendingDealPdf(item){await refreshZohoToken();var r=await zohoProxyFetch({action:"upload_deal_attachment",deal_id:item.dealId,filename:item.filename,file_b64:item.fileB64,mime_type:item.mimeType||"application/pdf"},90000);if(!r.ok){var txt=await r.text();throw new Error("Deal PDF "+r.status+": "+txt.substring(0,120));}}
 async function uploadPendingWorkDrivePdf(item){await refreshZohoToken();var folderId=item.folderId||WORKDRIVE_FOLDER;var link=await uploadToWorkDrive(item.fileB64,item.filename,item.mimeType||"application/pdf",folderId,90000);if(link)A.workdrivePdfUrl=link;}
@@ -10009,7 +10038,9 @@ function renderPhotoCards(){
     // reopened after the photo was cleared off this device). Show that plainly
     // instead of a broken image the technician cannot interpret.
     var hasBytes=fpHasPhotoDisplay(p.display),img;
-    if(hasBytes){img=document.createElement("img");img.src=p.display;img.alt="Photo "+(i+1);}
+    // The card shows the picture the report will show (whole photo or the view
+    // chosen with Adjust Photo), from the same function the PDF uses.
+    if(hasBytes){img=fpPhotoImgEl(p,"Photo "+(i+1));}
     else{img=document.createElement("div");img.className="pc-missing";img.textContent="Image not on this device";}
     var body=document.createElement("div");body.className="pc-body";
     var tm=document.createElement("div");tm.className="pc-time";tm.textContent="Photo "+(i+1)+" — "+p.time;
@@ -10025,6 +10056,11 @@ function renderPhotoCards(){
     var aiSt=document.createElement("div");aiSt.className="field-ai-status";aiSt.id="field-ai-status-"+p.id;
     if(getPendingAi().some(function(i){return i.type==="field_polish"&&i.target==="photo:"+p.id;}))aiSt.className="field-ai-status field-ai-queued",aiSt.textContent="Pending AI — will retry when online";
     var acts=document.createElement("div");acts.className="pc-acts";
+    if(hasBytes){
+      var adj=document.createElement("button");adj.type="button";adj.className="bb bsm";adj.textContent="Adjust Photo";
+      (function(pid){adj.onclick=function(){fpOpenFrameEditor(pid);};})(p.id);
+      acts.appendChild(adj);
+    }
     if((p.syncStatus||"not_synced")==="failed"){
       var retry=document.createElement("button");retry.className="bs bsm";retry.textContent="Retry Photo";
       (function(pid){retry.onclick=function(){retryCapturePhotoUpload(pid);};})(p.id);
@@ -10040,9 +10076,14 @@ function renderPhotoCards(){
     var ps=document.createElement("div");ps.className="photo-sync-status "+(p.syncStatus||"not_synced");ps.textContent=photoSyncLabel(p);if(p.syncMessage)ps.title=p.syncMessage;
     body.appendChild(tm);body.appendChild(ps);
     if(p.savedToPhone){var pp=document.createElement("div");pp.className="photo-sync-status uploaded";pp.textContent="Saved on phone";if(p.phoneFileName)pp.title=p.phoneFileName;body.appendChild(pp);}
-    body.appendChild(label);body.appendChild(fn);body.appendChild(aiRow);body.appendChild(aiSt);body.appendChild(ta);body.appendChild(acts);
+    var incl=document.createElement("div");incl.className="tog-row pf-incl";incl.setAttribute("role","switch");incl.setAttribute("aria-checked",p.hideInReport?"false":"true");
+    incl.innerHTML="<div class='tog"+(p.hideInReport?"":" on")+"'><div class='tog-thumb'></div></div><div>Show in report"+(p.hideInReport?" — not in the PDF":"")+"</div>";
+    (function(pid,hidden){incl.onclick=function(){fpSetPhotoInReport(pid,hidden);};})(p.id,!!p.hideInReport);
+    if(p.hideInReport)div.classList.add("pf-off");
+    body.appendChild(label);body.appendChild(fn);body.appendChild(aiRow);body.appendChild(aiSt);body.appendChild(ta);body.appendChild(incl);body.appendChild(acts);
     div.appendChild(img);div.appendChild(body);c.appendChild(div);
   });
+  fpFillPhotoViews(c);
   restorePhotoFocusState(focusState);
   var allBtn=el("phone-save-all-btn");if(allBtn)allBtn.style.display=A.photos.length?"block":"none";
   updateCaptureStorageWarning();
@@ -11843,7 +11884,7 @@ async function generate(){
     // Fresh report text — the Deal PDF for this copy name must be replaced
     // instead of leaving the previously attached copy in place.
     A.dealPdfStale=true;
-    var savedPhotos=photoSrc.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||""};});
+    var savedPhotos=photoSrc.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});
     await addAiPhotoNotes(savedPhotos,{});
     // Capture keeps its own objects for the same photos, so hand the notes back
     // the way Update Photos does. Otherwise the next background History save,
@@ -11877,9 +11918,8 @@ async function generate(){
     }else{A.uploadPromise=null;}
     if(!A.autoSaveZoho||!A.sel){
       try{
-        var pdfPhotos=A.reportPhotos.length>0?A.reportPhotos:A.photos;
-        await Promise.all(pdfPhotos.map(function(p){return new Promise(function(res){var img=new Image();img.onload=function(){p._rw=img.naturalWidth;p._rh=img.naturalHeight;res();};img.onerror=res;img.src=p.display;});}));
-        var doc=buildPDF(A.report,A.sel,A.inclPhotos?pdfPhotos:[],A.location,currentTechnicianName(),reportCopyLabel());
+        var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
+        var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
         doc.save(reportPdfFileName(A.sel?A.sel.Account_Name:"",new Date(),reportCopyLabel()));
       }catch(e){}
     }
@@ -11971,8 +12011,15 @@ function renderReport(){
   var rp=el("rpt-photos"),rg=el("rpt-photo-grid");
   if(allPhotos.length>0&&rp&&rg){
     rp.style.display="block";
-    rg.innerHTML=photos.map(function(p,i){
-      return "<div class='pgcard'><img src='"+p.display+"' alt='Photo "+(i+1)+"'/><div class='pgbody'><div class='pgblk'><div style='font-size:10px;color:var(--amber);font-weight:700;letter-spacing:.08em;margin-bottom:5px;text-transform:uppercase'>Photo "+(i+1)+" — "+p.time+"</div></div>"+
+    // Photos switched off stay listed, dimmed, so they can be turned back on.
+    // They take no number, so the numbers here match the PDF's.
+    var pdfNum=0;
+    rg.innerHTML=photos.map(function(p){
+      var off=!!p.hideInReport,num=off?0:++pdfNum;
+      var title=off?"Not in the PDF — "+esc(p.time||""):"Photo "+num+" — "+esc(p.time||"");
+      var ctl="<div class='pf-card-ctl'><div class='tog-row pf-incl' role='switch' aria-checked='"+(off?"false":"true")+"' onclick=\"fpSetPhotoInReport('"+esc(p.id)+"',"+(off?"true":"false")+")\"><div class='tog"+(off?"":" on")+"'><div class='tog-thumb'></div></div><div>Show in report</div></div>"+
+        "<button type='button' class='bw bsm' onclick=\"fpOpenFrameEditor('"+esc(p.id)+"')\">Adjust Photo</button></div>";
+      return "<div class='pgcard"+(off?" pf-off":"")+"'>"+fpPhotoImgHtml(p,off?"Photo not in the PDF":"Photo "+num)+"<div class='pgbody'>"+ctl+"<div class='pgblk'><div style='font-size:10px;color:var(--amber);font-weight:700;letter-spacing:.08em;margin-bottom:5px;text-transform:uppercase'>"+title+"</div></div>"+
       "<div class='pgblk'><div style='font-size:10px;color:var(--amber);font-weight:700;letter-spacing:.08em;margin-bottom:5px;text-transform:uppercase'>Your Description</div>"+(p.desc?"<div style='font-size:13px;color:var(--amber);line-height:1.6'>"+esc(p.desc)+"</div>":"<div style='font-size:11px;color:var(--dim);font-style:italic'>No description</div>")+"</div>"+
       // The AI Observation block is left off a customer copy on screen because it
       // is left off the PDF, so what the technician reviews is what is sent.
@@ -11980,7 +12027,10 @@ function renderReport(){
       "<div class='pgblk pgdiv'><div style='font-size:10px;color:var(--green);font-weight:700;letter-spacing:.08em;margin-bottom:5px;text-transform:uppercase'>AI Synthesis</div>"+(p.synthesis?"<div style='font-size:13px;color:var(--green);line-height:1.8;white-space:pre-line'>"+esc(p.synthesis)+"</div>":"<div style='font-size:11px;color:var(--dim);font-style:italic'>Generates with report</div>")+"</div>"+
       "</div></div>";
     }).join("");
+    fpFillPhotoViews(rg);
   }else if(rp)rp.style.display="none";
+  var stale=el("rpt-photo-stale");
+  if(stale){var showStale=!!(A.photoViewStale&&A.dealPdfStale&&A.report);stale.style.display=showStale?"block":"none";stale.textContent=showStale?PHOTO_FRAME_STALE_MSG:"";}
 }
 
 // ZOHO SAVE
@@ -12097,7 +12147,7 @@ async function retryReportUploads(){
     await uploadReportPdfToWorkDrive();
     await uploadReportPdfToDealAttachment();
     var savedNoteId=await zohoSave();
-    updateCurrentHistory({pdfSaved:true,zohoSaved:true,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),zohoNoteId:savedNoteId||A.zohoNoteId||null});
+    updateCurrentHistory({pdfSaved:true,zohoSaved:true,dealPdfStale:!!A.dealPdfStale,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),zohoNoteId:savedNoteId||A.zohoNoteId||null});
     A.lastSaveResult={note:true,dealPdf:!!A.dealPdfAttached,workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:A.asset&&ast().savedItems?ast().savedItems.length:0,warning:""};
     renderReportSaveConfirmation();renderReportRetryActions();
     showUploadStatus("Retry complete: file sync items checked and Zoho note refreshed.",false);
@@ -12169,7 +12219,7 @@ async function saveNoteToZoho(opts){
     }else if(A.reportPhotos&&A.reportPhotos.length>0){
       var reWarn=el("rpt-err");if(reWarn){reWarn.textContent="Note saved, but no files confirmed in WorkDrive. Open the deal folder in WorkDrive.";reWarn.style.display="block";}
     }
-    updateCurrentHistory({pdfSaved:true,zohoSaved:true,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),zohoNoteId:savedNoteId||A.zohoNoteId||null});
+    updateCurrentHistory({pdfSaved:true,zohoSaved:true,dealPdfStale:!!A.dealPdfStale,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),zohoNoteId:savedNoteId||A.zohoNoteId||null});
     A.lastSaveResult={note:true,dealPdf:!!A.dealPdfAttached,workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:A.asset&&ast().savedItems?ast().savedItems.length:0,warning:uploadWarning};
     A.lastSaveIssue=uploadWarning?("Some save/upload steps need retry: "+uploadWarning):null;
     renderReportSaveChecklist();
@@ -12344,17 +12394,8 @@ async function uploadReportPdfToWorkDrive(){
   if(A.workdrivePdfUrl)return A.workdrivePdfUrl;
   try{
     var dealFolder=await resolveDealFolder();
-    var pdfPhotos=A.reportPhotos&&A.reportPhotos.length>0?A.reportPhotos:A.photos;
-    if(A.inclPhotos&&pdfPhotos.length>0){
-      await Promise.all(pdfPhotos.map(function(p){
-        return new Promise(function(res){
-          var img=new Image();
-          img.onload=function(){p._rw=img.naturalWidth;p._rh=img.naturalHeight;res();};
-          img.onerror=res;img.src=p.display;
-        });
-      }));
-    }
-    var doc=buildPDF(A.report,A.sel,A.inclPhotos?pdfPhotos:[],A.location,currentTechnicianName(),reportCopyLabel());
+    var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
+    var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
     var dataUri=doc.output("datauristring");
     var b64=(dataUri.split(",")[1]||"").trim();
     if(!b64)throw new Error("Could not build PDF");
@@ -12366,6 +12407,7 @@ async function uploadReportPdfToWorkDrive(){
     var link=await uploadToWorkDrive(b64,fname,"application/pdf",dealFolder,90000);
     if(link){
       A.workdrivePdfUrl=link;
+      dropSupersededReportPdf("workdrive_pdf",A.sel&&A.sel.id,fname);
       A.workdriveUploadCount=(A.workdriveUploadCount||0)+1;
       showToast("Report PDF uploaded to WorkDrive",5000);
       return link;
@@ -12399,17 +12441,8 @@ async function uploadReportPdfToDealAttachment(){
   var attachedBefore=Object.prototype.hasOwnProperty.call(attachMap,attachName);
   // Same copy name and unchanged report text: the Deal already holds this PDF.
   if(attachedBefore&&!A.dealPdfStale){A.dealPdfAttached=true;return true;}
-  var pdfPhotos=A.reportPhotos&&A.reportPhotos.length>0?A.reportPhotos:A.photos;
-  if(A.inclPhotos&&pdfPhotos.length>0){
-    await Promise.all(pdfPhotos.map(function(p){
-      return new Promise(function(res){
-        var img=new Image();
-        img.onload=function(){p._rw=img.naturalWidth;p._rh=img.naturalHeight;res();};
-        img.onerror=res;img.src=p.display;
-      });
-    }));
-  }
-  var doc=buildPDF(A.report,A.sel,A.inclPhotos?pdfPhotos:[],A.location,currentTechnicianName(),reportCopyLabel());
+  var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
+  var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
   var dataUri=doc.output("datauristring");
   var b64=(dataUri.split(",")[1]||"").trim();
   if(!b64)throw new Error("Could not build PDF attachment");
@@ -12428,7 +12461,8 @@ async function uploadReportPdfToDealAttachment(){
   try{newId=zohoNoteIdFromResponse(JSON.parse(txt))||"";}catch(pe){}
   attachMap[attachName]=newId;
   A.dealPdfAttached=true;
-  A.dealPdfStale=false;
+  A.dealPdfStale=false;A.photoViewStale=false;
+  dropSupersededReportPdf("deal_pdf",A.sel.id,attachName);
   var copyName=reportCopyLabel();
   if(attachedBefore&&!replaced)showToast("Report PDF attached ("+(copyName||"report")+") — the earlier copy may still be on the Deal",8000);
   else showToast("Report PDF attached to Zoho Deal"+(copyName?" — "+copyName:""),5000);
@@ -13607,7 +13641,7 @@ function warnRestoredPhotosMissing(photos,expected){
   if(missing>0)showToast(missing+" photo"+(missing!==1?"s":"")+" from this report "+(missing!==1?"are":"is")+" no longer stored on this device — descriptions and AI notes are still here.",8000);
   return missing;
 }
-async function viewHist(i){var h=getHistory();var r=h[i];if(!r)return;A.currentHistoryId=r.id;restorePartsFromRecord(r);A.zohoNoteId=r.zohoNoteId||null;A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=false;applyReportCopyFromRecord(r);A.report=r.report;A.reportPhotos=await fpHydratePhotoData(r.photoData||[]);warnRestoredPhotosMissing(A.reportPhotos,(r.photoData||[]).length);fpIdbPutPhotos(A.reportPhotos);await hydrateCaptureVideoFromRecord(r);A.lastSaveResult=r.zohoSaved?{note:true,dealPdf:!!(r.dealPdfAttached||r.pdfSaved),workdrive:!!r.pdfSaved,assets:0,warning:""}:null;setReportTechnician(r.technician||"");A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();renderReport();updateCaptureModeStatus();go("report");}
+async function viewHist(i){var h=getHistory();var r=h[i];if(!r)return;A.currentHistoryId=r.id;restorePartsFromRecord(r);A.zohoNoteId=r.zohoNoteId||null;A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;applyReportCopyFromRecord(r);A.report=r.report;A.reportPhotos=await fpHydratePhotoData(r.photoData||[]);warnRestoredPhotosMissing(A.reportPhotos,(r.photoData||[]).length);fpIdbPutPhotos(A.reportPhotos);await hydrateCaptureVideoFromRecord(r);A.lastSaveResult=(r.zohoSaved&&!r.dealPdfStale)?{note:true,dealPdf:!!(r.dealPdfAttached||r.pdfSaved),workdrive:!!r.pdfSaved,assets:0,warning:""}:null;setReportTechnician(r.technician||"");A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();renderReport();updateCaptureModeStatus();go("report");}
 function captureHistorySavedLabel(r){
   if(!r)return"";
   var t=r.localSavedAt||r.date;
@@ -13622,11 +13656,11 @@ async function loadHistoryRecordIntoCapture(r){
   if(!r)return false;
   var pd=await fpHydratePhotoData(r.photoData||[]);
   warnRestoredPhotosMissing(pd,(r.photoData||[]).length);
-  A.reportPhotos=pd;A.photos=pd.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc,time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||""};});
+  A.reportPhotos=pd;A.photos=pd.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc,time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});
   fpIdbPutPhotos(pd);
   A.report=r.report||"";
   setReportTechnician(r.technician||"");
-  A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=false;applyReportCopyFromRecord(r);A.currentHistoryId=r.id;A.zohoNoteId=r.zohoNoteId||null;A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();
+  A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;applyReportCopyFromRecord(r);A.currentHistoryId=r.id;A.zohoNoteId=r.zohoNoteId||null;A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();
   if(r.sections)SEC_IDS.forEach(function(id){var e=el(id);if(e)e.value=r.sections[id]||"";});
   restorePartsFromRecord(r);
   var ta=el("tx");if(ta)ta.value=r.voiceNotes||"";if(el("tx2"))el("tx2").value=r.voiceNotes||"";
@@ -13704,7 +13738,7 @@ async function updateReportPhotos(){
     (A.reportPhotos||[]).forEach(function(p){if(p&&p.id)prev[p.id]=p;});
     var savedPhotos=A.photos.map(function(p){
       var old=prev[p.id]||{};
-      return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||old.aiDesc||"",synthesis:p.synthesis||old.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||""};
+      return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||old.aiDesc||"",synthesis:p.synthesis||old.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};
     });
     var added=await addAiPhotoNotes(savedPhotos,{onlyMissing:true});
     A.reportPhotos=savedPhotos;
@@ -13761,7 +13795,7 @@ function historyRecordPhotoIds(r){return(r&&Array.isArray(r.photoData)?r.photoDa
 function historyRecordBlobKeys(r){var ids=historyRecordPhotoIds(r);if(r&&r.videoId)ids.push(r.videoId);if(r&&r.audioId)ids.push(r.audioId);if(r&&Array.isArray(r.videos))r.videos.forEach(function(v){if(v){if(v.vidKey)ids.push(v.vidKey);if(v.audioKey)ids.push(v.audioKey);}});return ids;}
 function permDeleteHist(i){if(!confirm("Permanently delete?"))return;var h=getHistory();var ids=historyRecordBlobKeys(h[i]);h.splice(i,1);localStorage.setItem("fp_history",JSON.stringify(h));deleteUnreferencedHistoryBlobs(ids,h);renderHistory();}
 function shareHist(i){var h=getHistory();var r=h[i];if(!r)return;A.report=r.report;setReportTechnician(r.technician||"");applyReportCopyFromRecord(r);A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);openShare();}
-async function dlHistPDF(i){var h=getHistory();var r=h[i];if(!r)return;var pd=await fpHydratePhotoData(r.photoData||[]);var copy=reportCopyLabelFromRecord(r);var doc=buildPDF(r.report,dealFromRecord(r),pd,restoreLocationFromRecord(r),r.technician||"",copy);doc.save(reportPdfFileName(r.account,r.date,copy));}
+async function dlHistPDF(i){var h=getHistory();var r=h[i];if(!r)return;var pd=await fpHydratePhotoData(r.photoData||[]);var copy=reportCopyLabelFromRecord(r);var pdfPhotos=await fpPdfPhotos(pd,true);var doc=buildPDF(r.report,dealFromRecord(r),pdfPhotos,restoreLocationFromRecord(r),r.technician||"",copy);doc.save(reportPdfFileName(r.account,r.date,copy));}
 
 // SETTINGS STORAGE
 function getStorageSize(){var total=0;try{for(var k in localStorage){if(localStorage.hasOwnProperty(k))total+=localStorage[k].length+k.length;}}catch(e){}return(total*2/1024/1024).toFixed(2);}
@@ -13833,7 +13867,7 @@ function updateStorageInfo(){var e=el("storage-info");if(!e)return;var h=getHist
 function renderCorrections(){var e=el("corrections-list");if(!e)return;}
 async function exportHistory(){var h=getHistory();if(!h.length){alert("No history");return;}var hydrated=[];for(var i=0;i<h.length;i++){var r=h[i];if(Array.isArray(r.photoData)&&r.photoData.length){var pd=await fpHydratePhotoData(r.photoData);r=Object.assign({},r,{photoData:pd});}hydrated.push(r);}var data=JSON.stringify({app:"CapStone",exported:new Date().toISOString(),version:1,history:hydrated},null,2);var blob=new Blob([data],{type:"application/json"});var url=URL.createObjectURL(blob);var a=document.createElement("a");a.href=url;a.download="capstone-history-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);}
 function importHistory(input){var file=input.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(e){try{var data=JSON.parse(e.target.result);if(!data.history||!Array.isArray(data.history)){alert("Invalid file");return;}var existing=getHistory();var existingIds=new Set(existing.map(function(r){return r.id;}));var toAdd=data.history.filter(function(r){return!existingIds.has(r.id);});var merged=toAdd.concat(existing).sort(function(a,b){return new Date(b.date)-new Date(a.date);});var toPut=[];toAdd.forEach(function(r){if(Array.isArray(r.photoData))r.photoData.forEach(function(p){if(fpHasPhotoDisplay(p.display))toPut.push(p);});});fpIdbPutPhotos(toPut).then(function(){var out=merged.map(function(r){if(Array.isArray(r.photoData))return Object.assign({},r,{photoData:r.photoData.map(fpPhotoForStorage)});return r;});try{localStorage.setItem("fp_history",JSON.stringify(out));}catch(err){try{localStorage.setItem("fp_history",JSON.stringify(merged));}catch(e2){}}renderHistory();updateStorageInfo();alert("Imported "+toAdd.length+" reports.");});}catch(err){alert("Could not read file");}};reader.readAsText(file);input.value="";}
-function clearOldPhotos(){if(!requireCap("destructive"))return;if(!confirm("Remove photos and videos from reports older than 7 days?"))return;var h=getHistory();var cutoff=Date.now()-(7*24*60*60*1000);var count=0;var delIds=[];h=h.map(function(r){var old=new Date(r.date).getTime()<cutoff;var hasPhotoBytes=r.photoData&&r.photoData.some(function(p){return p.display||p.idb;});var hasVid=!!r.videoId||!!r.audioId||(Array.isArray(r.videos)&&r.videos.length>0);if(old&&(hasPhotoBytes||hasVid)){count++;r=Object.assign({},r);if(hasPhotoBytes)r.photoData=r.photoData.map(function(p){if(p&&p.id)delIds.push(p.id);return{id:p.id,display:"",idb:0,label:p.label||"",desc:p.desc,time:p.time,w:p.w,h:p.h,aiDesc:p.aiDesc,synthesis:p.synthesis};});if(r.videoId){delIds.push(r.videoId);r.videoId=null;r.hasVideo=false;r.videoSize=0;}if(r.audioId){delIds.push(r.audioId);r.audioId=null;r.audioSize=0;}if(Array.isArray(r.videos)&&r.videos.length){r.videos.forEach(function(v){if(v){if(v.vidKey)delIds.push(v.vidKey);if(v.audioKey)delIds.push(v.audioKey);}});r.videos=[];r.hasVideo=false;}}return r;});localStorage.setItem("fp_history",JSON.stringify(h));deleteUnreferencedHistoryBlobs(delIds,h);renderHistory();updateStorageInfo();alert("Removed photos/videos from "+count+" older reports.");}
+function clearOldPhotos(){if(!requireCap("destructive"))return;if(!confirm("Remove photos and videos from reports older than 7 days?"))return;var h=getHistory();var cutoff=Date.now()-(7*24*60*60*1000);var count=0;var delIds=[];h=h.map(function(r){var old=new Date(r.date).getTime()<cutoff;var hasPhotoBytes=r.photoData&&r.photoData.some(function(p){return p.display||p.idb;});var hasVid=!!r.videoId||!!r.audioId||(Array.isArray(r.videos)&&r.videos.length>0);if(old&&(hasPhotoBytes||hasVid)){count++;r=Object.assign({},r);if(hasPhotoBytes)r.photoData=r.photoData.map(function(p){if(p&&p.id)delIds.push(p.id);return{id:p.id,display:"",idb:0,label:p.label||"",desc:p.desc,time:p.time,w:p.w,h:p.h,aiDesc:p.aiDesc,synthesis:p.synthesis,frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});if(r.videoId){delIds.push(r.videoId);r.videoId=null;r.hasVideo=false;r.videoSize=0;}if(r.audioId){delIds.push(r.audioId);r.audioId=null;r.audioSize=0;}if(Array.isArray(r.videos)&&r.videos.length){r.videos.forEach(function(v){if(v){if(v.vidKey)delIds.push(v.vidKey);if(v.audioKey)delIds.push(v.audioKey);}});r.videos=[];r.hasVideo=false;}}return r;});localStorage.setItem("fp_history",JSON.stringify(h));deleteUnreferencedHistoryBlobs(delIds,h);renderHistory();updateStorageInfo();alert("Removed photos/videos from "+count+" older reports.");}
 function clearAllHistory(){if(!requireCap("destructive"))return;if(!confirm("Delete ALL history? Cannot be undone."))return;var delIds=[];getHistory().forEach(function(r){delIds=delIds.concat(historyRecordBlobKeys(r));});localStorage.removeItem("fp_history");if(delIds.length)fpIdbDeletePhotos(delIds);renderHistory();updateStorageInfo();}
 
 // SHARE
@@ -13850,9 +13884,8 @@ async function dlPDF(){
   if(!requireReportCopyName())return;
   var btn=el("pdf-btn");if(btn){btn.disabled=true;btn.textContent="Building PDF...";}
   try{
-    var pdfPhotos=A.reportPhotos&&A.reportPhotos.length>0?A.reportPhotos:A.photos;
-    if(A.inclPhotos&&pdfPhotos.length>0){await Promise.all(pdfPhotos.map(function(p){return new Promise(function(res){var img=new Image();img.onload=function(){p._rw=img.naturalWidth;p._rh=img.naturalHeight;res();};img.onerror=res;img.src=p.display;});}));}
-    var doc=buildPDF(A.report,A.sel,A.inclPhotos?pdfPhotos:[],A.location,currentTechnicianName(),reportCopyLabel());
+    var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
+    var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
     doc.save(reportPdfFileName(A.sel?A.sel.Account_Name:"",new Date(),reportCopyLabel()));
     if(btn){btn.textContent="PDF Saved!";btn.className="bs-lg";setTimeout(function(){btn.textContent="Download PDF";btn.className="bw-lg";btn.disabled=false;},3000);}
   }catch(e){if(btn){btn.disabled=false;btn.textContent="Download PDF";}}
@@ -13892,7 +13925,10 @@ function buildPDF(report,deal,photos,location,technician,copyLabel){
   // actually left; captions go to the next page on their own if they must.
   function fitPhoto(p,maxH){
     var rw=p._rw||p.w||640;var rh=p._rh||p.h||480;
-    var naturalW=rw/150*25.4;var naturalH=rh/150*25.4;
+    // A framed photo is a smaller piece of the original, so it may enlarge down
+    // to 100 dpi; a whole photo still prints at 150 dpi and never enlarges.
+    var dpi=p._framed?100:150;
+    var naturalW=rw/dpi*25.4;var naturalH=rh/dpi*25.4;
     var cap=Math.max(24,Math.min(140,maxH||140));
     var scale=Math.min(1,CW/naturalW,cap/naturalH);
     var fw=Math.round(naturalW*scale*10)/10;var fh=Math.round(naturalH*scale*10)/10;

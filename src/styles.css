@@ -123,7 +123,7 @@ body.light .deal-card.sel{background:#d0f0ea}
 .no-deal-bar{background:#0d1a18;border:1px solid var(--bdr);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:var(--dim);display:flex;justify-content:space-between;align-items:center;gap:8px}
 .err-box{background:#1a0a0a;border:1px solid var(--red);border-radius:8px;padding:10px 12px;font-size:12px;color:#fca5a5;margin-bottom:8px;line-height:1.5}
 .pcard{background:#0a1a18;border:1px solid var(--bdr);border-radius:8px;margin-bottom:10px;overflow:hidden}
-.pcard img{width:100%;display:block;max-height:200px;object-fit:cover}
+.pcard img{width:100%;display:block;max-height:320px;object-fit:contain;background:#000}
 .pc-missing{width:100%;display:flex;align-items:center;justify-content:center;height:96px;background:#fef2f2;border-bottom:1px solid #fca5a5;color:#991b1b;font-family:"Barlow Condensed",sans-serif;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .pc-body{padding:10px}
 .pc-time{font-size:10px;color:var(--dim);margin-bottom:6px}
@@ -159,7 +159,7 @@ body.light .hist-card{background:#fff}
 .e-title{font-family:"Barlow Condensed",sans-serif;font-size:20px;font-weight:800;margin-bottom:6px}
 .e-sub{font-size:12px;color:var(--dim);margin-bottom:16px}
 #vid-wrap{position:relative;background:#000;border-radius:10px;overflow:hidden;margin-bottom:10px;aspect-ratio:16/9}
-#vid-el{width:100%;height:100%;object-fit:cover;display:none}
+#vid-el{width:100%;height:100%;object-fit:contain;display:none}
 #vid-ph{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted)}
 .vb{position:absolute;border-radius:4px;padding:3px 8px;font-size:12px;font-weight:700;font-family:"Barlow Condensed",sans-serif}
 #vb-rec{top:8px;right:8px;background:rgba(0,0,0,.8);display:none;align-items:center;gap:5px;color:#fff}
@@ -393,3 +393,31 @@ body.light .hist-card{background:#fff}
 
 /* Day mode: Notes tab, its menus, and Capture's PDF / Email / Cliq button use the white neutral button, never the navy one (v424). */
 body.light #p-notes .bg:not(.on),body.light #p-notes .bg-lg,body.light #notes-modal .bg:not(.on),body.light #notes-modal .bg-lg,body.light #cap-share-btn{background:#fff;color:#2d6b60;border-color:#b2ddd6}
+
+/* Report photo framing (v432): Show in report switch, dimmed off photos, Adjust Photo editor */
+.pf-incl{padding:6px 0 2px;font-size:13px;align-items:center}
+.pf-incl .tog{margin-top:0}
+.pf-off img{opacity:.35}
+.pf-off .pgblk,.pf-off .pc-time{opacity:.6}
+.pf-card-ctl{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.pf-card-ctl .bsm,.pc-acts .bsm{min-height:36px}
+.report-photo-stale{background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12px;color:#92400e;line-height:1.55;font-weight:600}
+body.pf-open{overflow:hidden}
+.pf-editor{position:fixed;inset:0;z-index:10050;background:#050d0c;color:#e6f2ef;display:flex;flex-direction:column;align-items:center;padding:10px 10px calc(10px + env(safe-area-inset-bottom));overflow-y:auto;gap:8px}
+.pf-head{font-family:"Barlow Condensed",sans-serif;font-size:18px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;align-self:stretch}
+.pf-hint{font-size:12px;color:#9fb8b3;align-self:stretch}
+.pf-stage{position:relative;display:inline-block;max-width:calc(100% - 44px);touch-action:none;user-select:none;-webkit-user-select:none;line-height:0;margin:22px}
+.pf-stage img{display:block;max-width:100%;max-height:52vh;width:auto;height:auto;pointer-events:none;-webkit-user-drag:none}
+.pf-shade{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.pf-hole{position:absolute;box-shadow:0 0 0 9999px rgba(0,0,0,.6)}
+.pf-box{position:absolute;box-sizing:border-box;border:2px solid #fff;outline:1px solid #0008;cursor:move}
+.pf-h{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;display:flex;align-items:center;justify-content:center;z-index:2}
+.pf-h span{width:14px;height:14px;background:#00c0a0;border:2px solid #fff;border-radius:3px;box-shadow:0 0 3px #000}
+.pf-h-nw{left:0;top:0;cursor:nwse-resize}.pf-h-n{left:50%;top:0;cursor:ns-resize}.pf-h-ne{left:100%;top:0;cursor:nesw-resize}.pf-h-e{left:100%;top:50%;cursor:ew-resize}
+.pf-h-se{left:100%;top:100%;cursor:nwse-resize}.pf-h-s{left:50%;top:100%;cursor:ns-resize}.pf-h-sw{left:0;top:100%;cursor:nesw-resize}.pf-h-w{left:0;top:50%;cursor:ew-resize}
+.pf-h-n span,.pf-h-s span{width:22px;height:8px}.pf-h-e span,.pf-h-w span{width:8px;height:22px}
+.pf-prev-lbl{font-size:11px;color:#9fb8b3;text-transform:uppercase;letter-spacing:.08em;align-self:stretch}
+.pf-prev{background:#000;border:1px solid #1f3b37;border-radius:8px;display:flex;justify-content:center;align-self:stretch}
+.pf-prev img{display:block;max-width:100%;max-height:28vh;object-fit:contain}
+.pf-acts{display:flex;gap:8px;flex-wrap:wrap;align-self:stretch;padding-bottom:4px}
+.pf-acts button{flex:1 1 30%;min-height:44px}

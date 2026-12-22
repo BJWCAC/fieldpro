@@ -323,6 +323,41 @@ must not silently rewrite it.
   next save replaces the copy attached to the Deal rather than leaving a stale
   PDF behind.
 
+### Report photo framing (v432)
+
+The tech chooses what part of each photo the report shows (**Adjust Photo**) and
+whether it is in the PDF (**Show in report**), on both Capture and Report.
+
+- **The original is never changed.** `p.display` stays the whole photo, always.
+  The choices are two fields on the photo: `frame` (`{x,y,w,h}` fractions 0–1 of
+  the original, or `null` for the whole photo) and `hideInReport` (boolean).
+  Photos saved before v432 have neither and show whole and included.
+- **One picture for the screen and the PDF.** `fpPhotoView()` in
+  `src/photo-framing.js` returns the picture to show: `p.display` with no frame,
+  else a real cropped JPEG (0.85) at the original's pixel size, cached in memory
+  only (never localStorage or IndexedDB). Report cards, Capture cards, the
+  editor preview and every PDF use it; nothing crops with CSS.
+- **Every `buildPDF()` caller goes through `fpPdfPhotos()`**, the shared async
+  helper: it works on copies, leaves out `hideInReport` photos, prepares the
+  pictures and sets `_rw` / `_rh` / `_framed`. A new caller must use it too. A
+  framed photo may enlarge down to 100 dpi in `fitPhoto()`; a whole photo still
+  prints at 150 dpi and never enlarges. A failed crop prints the whole photo and
+  says so — never a blank box.
+- **Carry both fields through every photo copy.** Any copy that lists
+  `phoneSource` must also list `frame` and `hideInReport`
+  (`fpPhotoFrameField()`); `tests/photo-framing.js` checks this.
+  `mergeHistoryRecord()` treats a `null` frame as a real choice (Show Whole Photo)
+  and keeps the stored choice only when the incoming copy never carried the field.
+- A change goes to both `A.photos` and `A.reportPhotos` and is saved to the draft
+  and the History record at once (`fpApplyPhotoChoice()`). On a finished report it
+  sets `A.dealPdfStale` (also on the record), clears `A.workdrivePdfUrl` and
+  `A.lastSaveResult`, and says *Photos changed. Save Report to Zoho again to
+  replace the PDF.* Nothing uploads on its own, no AI call is made.
+- A newer report PDF replaces the same-named copy waiting in Pending Sync, and a
+  direct save retires it (`enqueueReportPdfUpload()` / `dropSupersededReportPdf()`).
+- WorkDrive uploads, Save to Phone, AI photo notes, the parts lookup and backups
+  use the whole original.
+
 ## Pending Sync rules
 
 Any operation that writes to Zoho, WorkDrive, or another external service should be evaluated for Pending Sync.
@@ -567,6 +602,7 @@ node --check netlify/functions/zoho-proxy.js
 node tests/customer-copy-redaction.js
 node tests/parts-lookup.js
 node tests/pdf-layout.js
+node tests/photo-framing.js
 node tests/copy-capture-to-deals.js
 node tests/wo-tab.js
 node tests/asset-duplicate-serial.js
