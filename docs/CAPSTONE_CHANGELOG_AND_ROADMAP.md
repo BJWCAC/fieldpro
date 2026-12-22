@@ -6,8 +6,8 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 
 ```text
 Last updated: 2026-12-22
-Current live version: v432
-Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=432
+Current live version: v433
+Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=433
 ```
 
 ---
@@ -36,6 +36,7 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
+| v433 | — | **Report links at the top of the Zoho note, and a PDF that never goes missing.** The note now opens with `REPORT PDF: <link>` and `PICTURES AND FILES: <link>`, and ends with **PICTURES IN THIS REPORT** (one line per photo, numbered as in the PDF, then photos not in the PDF, then videos). A missing PDF is stated. Cause of the missing PDFs (Google 4875, Backus 3961): over 5.5 M base64 characters both PDF uploads returned with no PDF and no error — a 17-photo test with real 1280 px phone photos came to 6.15 M (over from 16 photos). Now one upload PDF shrinks its pictures (1000/0.65 → 800/0.6 → 640/0.5) until it fits, and WorkDrive, the Deal attachment and Pending Sync get the same file; Download PDF stays full quality. Links are kept on History and restored by View / Open + Continue; queued uploads save their link to their own report and update that report's note once per retry run, keeping text typed in Zoho. `pdfSaved` and every save message only claim a PDF that really arrived. **Open PDF** / **Open Pictures** on the Report confirmation and History cards. Proxy build 302 (`find_note` also returns the note text, read only). Notes already in Zoho change only when that report is saved again. Test: `tests/report-links.js` |
 | v432 | — | **Choose what part of each photo the report shows.** Capture cards and the live camera view now show the whole picture (no more cut-off middles). Every photo card on Capture and Report has **Adjust Photo** — drag a box to select and move it, with a live preview — and a **Show in report** switch. The Report tab and every PDF use the same picture, made by one function; a switched-off photo stays listed, dimmed, "Not in the PDF", and takes no number. The original photo is never changed; WorkDrive, Save to Phone, AI notes, parts lookup and backups keep using it. Changing a finished report's photos marks the PDF to be replaced on the next Save Report to Zoho, and a newer PDF replaces any copy still in Pending Sync. Brad's ask (2026-12-22). Test: `tests/photo-framing.js` |
 | v431 | — | **Still not doing it saves.** v429 stored the confirmation in Fulfillment Notes, which is on no Zoho layout, so Zoho reported success and dropped it. It now goes in the new **Confirmed This Visit** field on the deal's asset table, and the asset list is read through Zoho API v8, which returns it (v3 if v8 is refused). Nothing was lost: the read-back caught it and the asset stayed in To do. Proxy build 301 |
 | v430 | — | **Picking a deal finds new jobs, above the keyboard.** (1) The saved deal list never updated by itself, so a phone could show no match for a job made after its last **Refresh from Zoho**. The pick-a-deal screen now refreshes a list older than 1 hour in the background, shows when the list was updated, and offers **Refresh from Zoho** when nothing matches. (2) A phone too full to save the list keeps the fresh one instead of going back to the old one. (3) The screen opens at the top with matching deals right under the search box; Account, Stage and sort moved under **Filter and sort**. Used by Results, Assets, Inbox, Notes and Copy to Other Deals. Test: `tests/deal-picker.js` |

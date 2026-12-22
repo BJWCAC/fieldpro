@@ -358,6 +358,34 @@ whether it is in the PDF (**Show in report**), on both Capture and Report.
 - WorkDrive uploads, Save to Phone, AI photo notes, the parts lookup and backups
   use the whole original.
 
+### Report links in the Zoho note (v433)
+
+- The deal note opens with `REPORT PDF: <link>` and `PICTURES AND FILES: <link>`, right
+  after the heading and `CapStone Report ID`, and ends with **PICTURES IN THIS REPORT**: one
+  line per photo numbered as in the PDF, then `Not in the PDF`, then videos. Each link is the
+  last thing on its line. Built by `composeZohoNote()` in `src/report-links.js`.
+- **A missing PDF is always stated** (`not uploaded yet — still in CapStone Pending Sync`, or
+  `not uploaded — <reason>`), never left out. A deal-folder fallback is said beside the link.
+- If the note would be too long for Zoho, the picture list is shortened first and points to
+  the folder. The report text and the top block are never cut.
+- Links live on the History record (`workdrivePdfUrl`, `workdriveFolderUrl`, each photo's and
+  video's `wdUrl`) through `saveReportLinks()`. View and Open + Continue restore them; a
+  re-save never drops one (`HISTORY_FILE_LINK_KEYS`). Carry `wdUrl` wherever `phoneSource` is
+  carried. `workdrivePdfUrl` is cleared only when the PDF is really out of date
+  (`markReportPdfOutOfDate()`). A copied visit starts with no links.
+- Queued photos, videos and PDFs carry `historyId`; their links go to **that** report. After a
+  retry run, each touched report's note gets one link update (`refreshNoteLinksForReports()`)
+  that changes only the link lines of the note as it is in Zoho now (proxy `find_note` returns
+  `note_content`, build 302). An older proxy leaves the note alone and flags **Note Links Need
+  Re-save**; a failed update queues a `note_links` item. Notes in the old layout are left alone.
+- **The PDF always gets made.** `buildReportUploadPdf()` is the one file for WorkDrive, the
+  Deal attachment and Pending Sync: over 5,500,000 base64 characters it rebuilds with copies of
+  the pictures at 1000 px / 0.65, then 800 / 0.6, then 640 / 0.5 (printed size unchanged,
+  `p.display` never touched). Download PDF keeps full quality. If it still does not fit, every
+  message, the Report checklist and the note say the PDF is missing.
+- `pdfSaved` is true only when a PDF reached WorkDrive or the Deal (`reportPdfReachedZoho()`);
+  no save message says a PDF was attached or linked when it was not.
+
 ## Pending Sync rules
 
 Any operation that writes to Zoho, WorkDrive, or another external service should be evaluated for Pending Sync.
@@ -603,6 +631,7 @@ node tests/customer-copy-redaction.js
 node tests/parts-lookup.js
 node tests/pdf-layout.js
 node tests/photo-framing.js
+node tests/report-links.js
 node tests/copy-capture-to-deals.js
 node tests/wo-tab.js
 node tests/asset-duplicate-serial.js

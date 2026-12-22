@@ -194,8 +194,11 @@ function makeSandbox(){
   check("Capture cards use the shared picture function",rc.indexOf("fpPhotoImgEl(p")>=0&&rc.indexOf("fpFillPhotoViews(c)")>=0);
   check("Capture cards have Adjust Photo and Show in report",rc.indexOf("fpOpenFrameEditor(")>=0&&rc.indexOf("fpSetPhotoInReport(")>=0);
 
-  // ---- All six buildPDF() callers go through the shared helper ----
+  // ---- Every buildPDF() caller goes through the shared helper ----
+  // (v433: the WorkDrive and Deal PDFs are one build in src/report-links.js.)
+  var rl=fs.readFileSync(path.join(root,"src","report-links.js"),"utf8");
   var callRe=/buildPDF\(/g,m,callers=0,unhelped=[];
+  [app,rl].forEach(function(app){callRe.lastIndex=0;
   while((m=callRe.exec(app))){
     if(app.slice(m.index-9,m.index)==="function ")continue;
     var lineStart=app.lastIndexOf("\n",m.index);
@@ -204,8 +207,9 @@ function makeSandbox(){
     var fnStart=Math.max(app.lastIndexOf("\nfunction ",m.index),app.lastIndexOf("\nasync function ",m.index));
     var before=app.slice(fnStart,m.index);
     if(before.indexOf("fpPdfPhotos(")<0)unhelped.push(app.slice(fnStart+1,fnStart+60));
-  }
-  check("six buildPDF() callers",callers===6,callers);
+  }});
+  check("buildPDF() callers found (Generate, History, Download, the shared upload PDF)",callers===4,callers);
+  check("WorkDrive PDF, Deal attachment and Pending Sync share one build",["uploadReportPdfToWorkDrive","uploadReportPdfToDealAttachment","buildReportPdfPayload"].every(function(n){return sliceFn(app,n).indexOf("buildReportUploadPdf()")>=0;}));
   check("every buildPDF() caller prepares photos with fpPdfPhotos()",!unhelped.length,unhelped.join(" | "));
   check("no caller loads images for the PDF by hand any more",app.indexOf("p._rw=img.naturalWidth")<0);
 
@@ -213,7 +217,7 @@ function makeSandbox(){
   var ctx={fpIdbIsPersisted:function(id){return id==="idb";},fpHasPhotoDisplay:sb.fpHasPhotoDisplay,fpNormalizeFrame:sb.fpNormalizeFrame,historyValueIsEmpty:null};
   vm.createContext(ctx);
   ["fpPhotoMeta","fpPhotoFrameField","fpPhotoForStorage","stripHistoryPhotoDisplay","historyValueIsEmpty","mergeHistoryPhotoData","mergeHistoryRecord"].forEach(function(n){vm.runInContext(sliceFn(app,n),ctx);});
-  vm.runInContext(/var HISTORY_CONTENT_KEYS=[^\n]*/.exec(app)[0]+"\n"+/var HISTORY_PHOTO_TEXT_KEYS=[^\n]*/.exec(app)[0]+"\n"+/var HISTORY_PHOTO_CHOICE_KEYS=[^\n]*/.exec(app)[0],ctx);
+  vm.runInContext(/var HISTORY_CONTENT_KEYS=[^\n]*/.exec(app)[0]+"\n"+/var HISTORY_PHOTO_TEXT_KEYS=[^\n]*/.exec(app)[0]+"\n"+/var HISTORY_PHOTO_CHOICE_KEYS=[^\n]*/.exec(app)[0]+"\n"+/var HISTORY_FILE_LINK_KEYS=[^\n]*/.exec(app)[0],ctx);
   var framed={id:"p1",display:"data:fake;10;10;x",label:"l",desc:"d",time:"t",w:10,h:10,frame:{x:0.1,y:0.1,w:0.5,h:0.5},hideInReport:true};
   var meta=ctx.fpPhotoMeta(framed);
   check("draft / History meta keeps frame and hideInReport",meta.frame&&meta.frame.w===0.5&&meta.hideInReport===true);
@@ -241,7 +245,7 @@ function makeSandbox(){
   var reimported=exported.history[0].photoData.map(ctx.fpPhotoForStorage)[0];
   check("frame and hideInReport survive an export/import round trip",reimported.frame.y===0.1&&reimported.hideInReport===true);
   var clone=sliceFn(app,"cloneHistoryRecordForDeal");
-  check("copy-visit clones photo records whole",clone.indexOf("source.photoData.map(function(p){return Object.assign({},p);})")>0);
+  check("copy-visit clones photo records with their choices",clone.indexOf("source.photoData.map(function(p){var c=Object.assign({},p);delete c.wdUrl;return c;})")>0);
 
   // ---- Show Whole Photo survives a later background save ----
   var existing={id:"r1",report:"x",photoData:[{id:"p1",desc:"d",frame:{x:0.1,y:0.1,w:0.5,h:0.5},hideInReport:false}]};
