@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="434";
+var FP_VERSION="435";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1153,7 +1153,7 @@ function assetPhotosForIdbPut(photos){
 function assetPhotoForStorage(p){
   if(!p)return p;
   p=assetPhotoEnsureId(p);
-  var meta={id:p.id,name:p.name||"",fingerprint:p.fingerprint||"",shortDescription:p.shortDescription||"",photoRole:p.photoRole||""};
+  var meta={id:p.id,name:p.name||"",fingerprint:p.fingerprint||"",shortDescription:p.shortDescription||"",photoRole:p.photoRole||"",frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks)};
   if(fpIdbIsPersisted(p.id)||(p.idb&&A.idbAvailable)){meta.data="";meta.idb=1;}
   else meta.data=assetPhotoHasData(p)?assetPhotoDataUrl(p):"";
   return meta;
@@ -3216,7 +3216,7 @@ function fieldNotesCaptureToDraft(f,deals){
   sections.sec2=secs.filter(function(x){return x&&x.internal;}).map(function(x){return String(x.body||"").trim();}).filter(Boolean).join("\n");
   var t=Date.now();
   var photos=(Array.isArray(f.photos)?f.photos:[]).filter(function(p){return p&&typeof p.dataUrl==="string"&&/^data:image\/(jpeg|png|webp);base64,/.test(p.dataUrl);}).map(function(p,i){
-    return{id:"fn"+t+"_"+i,display:p.dataUrl,label:String(p.label||""),desc:String(p.mine||""),aiDesc:String(p.ai||""),synthesis:String(p.combined||""),syncStatus:"not_synced",syncMessage:"",time:new Date().toLocaleTimeString(),w:+p.w||0,h:+p.h||0,phoneSource:"field-notes",savedToPhone:false,phoneFileName:""};
+    return{id:"fn"+t+"_"+i,display:p.dataUrl,label:String(p.label||""),desc:String(p.mine||""),aiDesc:String(p.ai||""),synthesis:String(p.combined||""),syncStatus:"not_synced",syncMessage:"",time:new Date().toLocaleTimeString(),w:+p.w||0,h:+p.h||0,phoneSource:"field-notes",savedToPhone:false,phoneFileName:"",wdUrl:"",frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:false};
   });
   return{version:1,savedAt:new Date().toISOString(),dealId:deal&&deal.id||null,deal:deal,location:null,photos:photos,reportPhotos:[],videos:[],videoTranscript:"",report:"",voiceNotes:notes.join("\n\n"),sections:sections,parts:[],partsMeta:null,currentHistoryId:null};
 }
@@ -7213,8 +7213,11 @@ function renderAssetPhotos(){
   var grid=el("asset-photo-grid");if(!grid)return;
   grid.innerHTML=ast().photos.map(function(p,i){
     var lbl=esc(assetPhotoRoleLabel(p));
-    return"<button type='button' class='asset-photo-item' onclick='editAssetPhotoLabel("+i+")' title='Tap to change label'><img src='"+p.data+"' alt='Asset photo'/><span class='asset-photo-label'>"+lbl+"</span></button>";
+    var img=typeof fpPhotoImgHtml==="function"?fpPhotoImgHtml(p,"Asset photo",{source:"asset"}):"<img src='"+p.data+"' alt='Asset photo'/>";
+    return"<div class='asset-photo-cell'><button type='button' class='asset-photo-item' onclick='editAssetPhotoLabel("+i+")' title='Tap to change label'>"+img+"<span class='asset-photo-label'>"+lbl+"</span></button>"+
+      (assetPhotoHasData(p)?"<button type='button' class='"+surfaceNeutralClass(true)+" bsm asset-photo-adj' onclick='assetAdjustPhoto("+i+")'>Adjust Photo</button>":"")+"</div>";
   }).join("");
+  if(typeof fpFillPhotoViews==="function"){assetRegisterPhotoSource();fpFillPhotoViews(grid,assetFindPhoto);}
   var extractBtn=el("asset-extract-btn");
   if(ast().photos.length){
     showEl("asset-photo-wrap");
@@ -7232,7 +7235,42 @@ async function labelNewAssetPhotos(startIdx){
   }
 }
 function assetPhotosToUpload(){
-  return ast().photos.filter(function(p){return p.fingerprint&&!ast().lastUploadedPhotoFingerprints[p.fingerprint];});
+  return ast().photos.filter(function(p){return p.fingerprint&&!ast().lastUploadedPhotoFingerprints[assetPhotoUploadKey(p)];});
+}
+// Adjust Photo on Assets and Internal Assets (v435). p.data stays the whole
+// original on the phone; what gets attached in Zoho is the adjusted picture
+// (chosen part, marks drawn in). AI reading of the nameplate keeps the original.
+// A changed crop or marks is a new picture: its upload key changes, so the
+// "already attached" skip and the Pending Sync skip both let it through.
+function assetPhotoNeedsView(p){return typeof fpPhotoNeedsView==="function"&&!!p&&fpPhotoNeedsView(p);}
+function assetPhotoUploadKey(p){
+  if(!p)return "";
+  var fp=p.fingerprint||"";
+  return assetPhotoNeedsView(p)?fp+"|"+fpPhotoViewKey(p):fp;
+}
+async function assetPhotoUploadData(p){
+  if(!assetPhotoNeedsView(p))return p.data;
+  var v=await fpPhotoView(p);
+  return v&&v.display||p.data;
+}
+function assetFindPhoto(id){return (ast().photos||[]).filter(function(p){return p&&p.id===id;})[0]||null;}
+function assetRegisterPhotoSource(){
+  if(typeof fpRegisterPhotoSource==="function")fpRegisterPhotoSource("asset",{find:assetFindPhoto,apply:assetApplyPhotoChoice});
+}
+function assetAdjustPhoto(i){
+  var p=ast().photos[i];if(!p||typeof fpOpenFrameEditor!=="function")return;
+  assetRegisterPhotoSource();fpOpenFrameEditor(p.id,"asset");
+}
+function assetApplyPhotoChoice(id,changes){
+  var p=assetFindPhoto(id);if(!p)return false;
+  changes=changes||{};var own=function(k){return Object.prototype.hasOwnProperty.call(changes,k);},changed=false;
+  if(own("frame")){var f=fpNormalizeFrame(changes.frame);if(fpFrameKey(p.frame)!==fpFrameKey(f))changed=true;p.frame=f;}
+  if(own("marks")){var m=fpNormalizeMarks(changes.marks);if(fpMarksKey(p.marks)!==fpMarksKey(m))changed=true;p.marks=m;}
+  if(!changed)return false;
+  ast().saved=false;
+  renderAssetPhotos();scheduleAssetDraftSave();
+  showToast("Photo updated. It is attached in Zoho the next time you save the asset.",5000);
+  return true;
 }
 function primaryAssetPhoto(){return ast().photos[0]||null;}
 function assetPhotoSelected(input){
@@ -8952,12 +8990,18 @@ async function uploadPendingCapturePhoto(item){
   });
   renderPhotoCards();scheduleCaptureDraftSave();
 }
-function enqueueAssetPhotoUpload(equipmentId,photo,filename,error){
+function enqueueAssetPhotoUpload(equipmentId,photo,filename,error,imageData){
   var items=getPendingUploads();
-  var fingerprint=photo&&photo.fingerprint||"";
+  var fingerprint=assetPhotoUploadKey(photo);
+  var photoId=photo&&photo.id||"";
   var existing=items.some(function(i){return i.type==="asset_photo"&&i.equipmentId===equipmentId&&i.fingerprint===fingerprint;});
   if(existing)return;
-  enqueuePendingUpload({type:"asset_photo",equipmentId:equipmentId,filename:filename,imageData:photo&&photo.data||"",fingerprint:fingerprint,assetLabel:assetInput("asset-name")||equipmentId,error:error||""});
+  // An older crop or marks of the same photo waiting in Pending Sync is replaced, not sent too.
+  if(photoId){
+    var kept=items.filter(function(i){return!(i.type==="asset_photo"&&i.equipmentId===equipmentId&&i.photoId===photoId);});
+    if(kept.length!==items.length)savePendingUploads(kept);
+  }
+  enqueuePendingUpload({type:"asset_photo",equipmentId:equipmentId,photoId:photoId,filename:filename,imageData:imageData||photo&&photo.data||"",fingerprint:fingerprint,assetLabel:assetInput("asset-name")||equipmentId,error:error||""});
 }
 async function uploadPendingAssetPhoto(item){
   if(!item||!item.imageData||!item.equipmentId)throw new Error("Pending sync is missing data");
@@ -9686,16 +9730,17 @@ async function saveAssetToZoho(){
         var assetFilePrefix=sanitizeAssetFilePart(cacId||(ast().loadedOriginal&&ast().loadedOriginal.cacId)||equipmentId);
         for(var upi=0;upi<photosToUpload.length;upi++){
           var ap=photosToUpload[upi];
-          var b64=await compressPhoto(ap.data,1200,0.8);
+          var upData=await assetPhotoUploadData(ap);
+          var b64=await compressPhoto(upData,1200,0.8);
           if(!b64)throw new Error("Could not compress nameplate photo");
           var photoFilename=await assetPhotoAttachmentName(assetFilePrefix,ap,upi);
           try{
             var uploadAction=assetModuleProxyActions().uploadPhoto;
             var pr=await zohoProxyFetch({action:uploadAction,equipment_id:equipmentId,internal_asset_id:equipmentId,filename:photoFilename,image_b64:b64},45000);
             if(!pr.ok){var pt=await pr.text();throw new Error("Photo upload "+pr.status+": "+pt.substring(0,120));}
-            ast().lastUploadedPhotoFingerprints[ap.fingerprint]=true;
+            ast().lastUploadedPhotoFingerprints[assetPhotoUploadKey(ap)]=true;
           }catch(onePhotoErr){
-            enqueueAssetPhotoUpload(equipmentId,ap,photoFilename,onePhotoErr.message||String(onePhotoErr));
+            enqueueAssetPhotoUpload(equipmentId,ap,photoFilename,onePhotoErr.message||String(onePhotoErr),upData);
             throw onePhotoErr;
           }
         }

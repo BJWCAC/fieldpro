@@ -181,12 +181,52 @@ async function notesPhotoData(p){
   if(N.photos[p.id])return N.photos[p.id];
   var m=await fpIdbGetPhotos([p.id]);if(m[p.id])N.photos[p.id]=m[p.id];return m[p.id]||"";
 }
+// Adjust Photo on Notes (v435): the same editor and the same picture as
+// Capture and Report. The original stays in IndexedDB untouched; the note keeps
+// frame / marks on its photo. Shown, shared and PDF pictures go through
+// fpPhotoView(); AI notes and Save to Phone use the whole original.
+function notesFindPhoto(id){
+  var n=notesSrc();
+  return n&&(n.photos||[]).filter(function(x){return x&&x.id===id;})[0]||null;
+}
+async function notesPhotoWithData(p){var d=await notesPhotoData(p);return Object.assign({},p,{display:d||""});}
+async function notesPhotoShown(p,opts){
+  var full=await notesPhotoWithData(p);if(!full.display)return "";
+  if(typeof fpPhotoView!=="function")return full.display;
+  var v=await fpPhotoView(full,opts||{});
+  return v&&v.display||full.display;
+}
+function notesAdjustPhoto(id){
+  if(typeof fpOpenFrameEditor!=="function")return;
+  // Capture photos shown in the Notes viewer belong to the capture.
+  if(N.src==="capture"){fpOpenFrameEditor(id,"report");return;}
+  fpRegisterPhotoSource("notes",{
+    find:notesFindPhoto,
+    load:function(pid){var p=notesFindPhoto(pid);return p?notesPhotoWithData(p):null;},
+    apply:notesApplyPhotoChoice
+  });
+  fpOpenFrameEditor(id,"notes");
+}
+function notesApplyPhotoChoice(id,changes){
+  var n=notesCurrent();if(!n)return false;
+  var p=(n.photos||[]).filter(function(x){return x&&x.id===id;})[0];if(!p)return false;
+  changes=changes||{};var own=function(k){return Object.prototype.hasOwnProperty.call(changes,k);},changed=false;
+  if(own("frame")){var f=fpNormalizeFrame(changes.frame);if(fpFrameKey(p.frame)!==fpFrameKey(f))changed=true;p.frame=f;}
+  if(own("marks")){var m=fpNormalizeMarks(changes.marks);if(fpMarksKey(p.marks)!==fpMarksKey(m))changed=true;p.marks=m;}
+  if(!changed)return false;
+  notesPut(n);
+  notesDrawPhotos(n);
+  var pop=el("np-img");if(pop)notesPhotoShown(p).then(function(d){if(d)pop.src=d;});
+  var v=el("notes-viewer");if(v&&v.classList.contains("on"))notesViewShow();
+  showToast("Photo updated",2500);
+  return true;
+}
 async function notesDrawPhotos(n){
   var g=el("notes-photos");if(!g)return;
   var ps=n.photos||[];
   if(!ps.length){g.innerHTML="<div style='font-size:12px;color:var(--dim)'>No photos yet</div>";return;}
   g.innerHTML=ps.map(function(p,i){return "<div class='notes-ph' data-ph='"+notesEsc(p.id)+"'><img alt='Photo "+(i+1)+"'/>"+(p.internal?"<span class='notes-tag'>PART &#183; INTERNAL</span>":notesPhotoText(p)?"<span class='notes-tag'>NOTE</span>":"")+"</div>";}).join("");
-  for(var i=0;i<ps.length;i++){var d=await notesPhotoData(ps[i]);var im=g.querySelector(".notes-ph[data-ph='"+ps[i].id+"'] img");if(im&&d)im.src=d;}
+  for(var i=0;i<ps.length;i++){var d=await notesPhotoShown(ps[i]);var im=g.querySelector(".notes-ph[data-ph='"+ps[i].id+"'] img");if(im&&d)im.src=d;}
 }
 function notesReadFile(f){return new Promise(function(r){var fr=new FileReader();fr.onload=function(){r(fr.result);};fr.onerror=function(){r(null);};fr.readAsDataURL(f);});}
 async function notesShrink(dataUrl){
@@ -220,13 +260,13 @@ async function notesReadNameplate(noteId,photoId,display){
 }
 async function notesPhotoPop(photoId){
   var n=notesCurrent();if(!n)return;var p=(n.photos||[]).filter(function(x){return x.id===photoId;})[0];if(!p)return;
-  var k=n.photos.indexOf(p)+1,d=await notesPhotoData(p);
+  var k=n.photos.indexOf(p)+1,d=await notesPhotoData(p),shown=await notesPhotoShown(p);
   notesModal("<div style='font-family:Barlow Condensed,sans-serif;font-size:18px;font-weight:800;margin-bottom:8px'>Photo "+k+(p.internal?" &#128274;":"")+"</div>"+
-    (d?"<img src='"+notesEsc(d)+"' alt='' style='width:100%;max-height:34vh;object-fit:contain;border-radius:8px;margin-bottom:8px' onclick='notesView(\""+notesEsc(p.id)+"\")'/>":"")+
+    (shown?"<img id='np-img' src='"+notesEsc(shown)+"' alt='' style='width:100%;max-height:34vh;object-fit:contain;border-radius:8px;margin-bottom:8px;background:#000' onclick='notesView(\""+notesEsc(p.id)+"\")'/>":"")+
     "<label class='lbl'>Your note</label><textarea id='np-desc' rows='2'>"+notesEsc(p.desc||"")+"</textarea>"+
     "<label class='lbl' style='margin-top:8px'>AI observation</label><textarea id='np-ai' rows='2'>"+notesEsc(p.aiDesc||"")+"</textarea>"+
     "<label class='lbl' style='margin-top:8px'>Combined (AI synthesis)</label><textarea id='np-syn' rows='3'>"+notesEsc(p.synthesis||"")+"</textarea>"+
-    "<div style='display:flex;flex-wrap:wrap;gap:6px;margin-top:10px'><button class='bg bsm' id='np-run'>AI NOTES FOR THIS PHOTO</button><button class='bg bsm' onclick='notesView(\""+notesEsc(p.id)+"\")'>FULL SCREEN</button></div>"+
+    "<div style='display:flex;flex-wrap:wrap;gap:6px;margin-top:10px'><button class='bg bsm' id='np-run'>AI NOTES FOR THIS PHOTO</button><button class='bg bsm' onclick='notesView(\""+notesEsc(p.id)+"\")'>FULL SCREEN</button>"+(d?"<button class='bg bsm' id='np-adj' onclick='notesAdjustPhoto(\""+notesEsc(p.id)+"\")'>ADJUST PHOTO</button>":"")+"</div>"+
     "<div style='display:flex;gap:8px;margin-top:12px'><button class='bg' style='flex:1' onclick='notesCloseModal()'>CANCEL</button><button class='bp' style='flex:1' id='np-save'>SAVE</button></div>");
   el("np-save").onclick=function(){var n2=notesCurrent();var q=n2&&(n2.photos||[]).filter(function(x){return x.id===photoId;})[0];if(!q)return;q.desc=el("np-desc").value.trim();q.aiDesc=el("np-ai").value.trim();q.synthesis=el("np-syn").value.trim();notesPut(n2);notesCloseModal();notesDrawPhotos(n2);};
   el("np-run").onclick=async function(){
@@ -281,7 +321,7 @@ function notesMenu(it){
     if(it.capture&&a==="save"){notesCloseModal();var idx=A.photos.indexOf(it.photo);if(saveCapturePhotoToPhone(it.photo,idx,{source:it.photo.phoneSource||"photo"}))renderPhotoCards();return;}
     if(a==="notes"){notesCloseModal();return notesPhotoPop(it.photo.id);}
     if(a==="delete"){notesCloseModal();return notesRemovePhoto(it.photo.id);}
-    if(a==="save"){notesCloseModal();var f=await notesPhotoFile(it.photo,false);if(f){var u=URL.createObjectURL(f),l=document.createElement("a");l.href=u;l.download=f.name;document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u);},4000);}return;}
+    if(a==="save"){notesCloseModal();var f=await notesPhotoFile(it.photo,false,{original:true});if(f){var u=URL.createObjectURL(f),l=document.createElement("a");l.href=u;l.download=f.name;document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u);},4000);}return;}
     if(a==="share"||a==="sharecap"){notesCloseModal();
       if(it.photo){var file=await notesPhotoFile(it.photo,a==="sharecap");return notesShare({files:file?[file]:[],text:text});}
       return notesShare({text:text});}
@@ -293,8 +333,12 @@ async function notesShare(o){
   if(navigator.share){try{await navigator.share(data);return;}catch(e){if(e&&e.name==="AbortError")return;}}
   try{await navigator.clipboard.writeText(o.text||"");showToast("Sharing isn't available here — text copied",4000);}catch(e){showToast("Sharing isn't available here",3000);}
 }
-async function notesPhotoFile(p,withCap){
-  var n=notesSrc();var d=await notesPhotoData(p);if(!d){showToast("Photo not on this phone",3000);return null;}
+// opts.original: the whole photo as taken (Save to Phone). Otherwise the picture
+// the note shows: the chosen part with the marks drawn in (opts.customer filters
+// drawn text for a customer copy).
+async function notesPhotoFile(p,withCap,opts){
+  opts=opts||{};
+  var n=notesSrc();var d=opts.original?await notesPhotoData(p):await notesPhotoShown(p,{customer:!!opts.customer});if(!d){showToast("Photo not on this phone",3000);return null;}
   var img=await new Promise(function(r){var i=new Image();i.onload=function(){r(i);};i.onerror=function(){r(null);};i.src=d;});if(!img)return null;
   var k=n?(n.photos||[]).map(function(x){return x.id;}).indexOf(p.id)+1:1;
   var cap=withCap?("Photo "+k+(notesPhotoText(p)?": "+notesPhotoText(p):"")+(n&&n.account?" — "+n.account:"")):"";
@@ -316,10 +360,11 @@ function notesView(id){
   var n=notesSrc();if(!n)return;NV.ids=(n.photos||[]).map(function(p){return p.id;});NV.i=Math.max(0,NV.ids.indexOf(id));
   var v=el("notes-viewer");
   if(!v){v=document.createElement("div");v.id="notes-viewer";
-    v.innerHTML="<div class='nv-bar'><button class='bg bsm' data-v='x'>&#10005; CLOSE</button><span id='nv-cap'></span><button class='bg bsm' data-v='r'>1:1</button></div><img id='nv-img' alt=''/><div class='nv-bar nv-bot'><button class='bg bsm' data-v='p'>&#8249;</button><button class='bg bsm' data-v='s'>SHARE</button><button class='bg bsm' data-v='n'>&#8250;</button></div>";
+    v.innerHTML="<div class='nv-bar'><button class='bg bsm' data-v='x'>&#10005; CLOSE</button><span id='nv-cap'></span><button class='bg bsm' data-v='r'>1:1</button></div><img id='nv-img' alt=''/><div class='nv-bar nv-bot'><button class='bg bsm' data-v='p'>&#8249;</button><button class='bg bsm' data-v='s'>SHARE</button><button class='bg bsm' data-v='a'>ADJUST</button><button class='bg bsm' data-v='n'>&#8250;</button></div>";
     document.body.appendChild(v);
     v.addEventListener("click",function(e){var b=e.target.closest("[data-v]");if(!b)return;var a=b.getAttribute("data-v");
       if(a==="x")v.classList.remove("on");if(a==="r"){NV.s=1;NV.x=NV.y=0;notesViewApply();}
+      if(a==="a"){var pa=NV.ids[NV.i];if(pa)notesAdjustPhoto(pa);}
       if(a==="p"&&NV.i>0){NV.i--;notesViewShow();}if(a==="n"&&NV.i<NV.ids.length-1){NV.i++;notesViewShow();}
       if(a==="s"){var n2=notesSrc();var p=n2&&(n2.photos||[]).filter(function(x){return x.id===NV.ids[NV.i];})[0];if(p)notesPhotoFile(p,false).then(function(f){notesShare({files:f?[f]:[],text:"Photo "+(NV.i+1)});});}});
     v.addEventListener("pointerdown",function(e){if(e.target.closest("button"))return;NV.pts[e.pointerId]={x:e.clientX,y:e.clientY};var k=Object.keys(NV.pts);
@@ -336,7 +381,7 @@ function notesView(id){
 function notesViewApply(){var i=el("nv-img");if(i)i.style.transform="translate(calc(-50% + "+NV.x+"px), calc(-50% + "+NV.y+"px)) scale("+NV.s+")";}
 async function notesViewShow(){
   var n=notesSrc();var p=n&&(n.photos||[]).filter(function(x){return x.id===NV.ids[NV.i];})[0];if(!p)return;
-  NV.s=1;NV.x=NV.y=0;el("nv-img").src=await notesPhotoData(p)||"";notesViewApply();
+  NV.s=1;NV.x=NV.y=0;el("nv-img").src=await notesPhotoShown(p)||"";notesViewApply();
   el("nv-cap").textContent="Photo "+(NV.i+1)+" of "+NV.ids.length+(notesPhotoText(p)?" · "+notesPhotoText(p):"");
 }
 
@@ -351,7 +396,7 @@ function notesSetDeal(dealId){
 }
 async function notesToFile(n){
   var photos=[];
-  for(var i=0;i<(n.photos||[]).length;i++){var p=n.photos[i],d=await notesPhotoData(p);if(d)photos.push({label:"Photo "+(i+1),dataUrl:d,mine:p.desc||"",ai:p.aiDesc||"",combined:p.synthesis||"",internal:!!p.internal});}
+  for(var i=0;i<(n.photos||[]).length;i++){var p=n.photos[i],d=await notesPhotoData(p);if(d)photos.push({label:"Photo "+(i+1),dataUrl:d,mine:p.desc||"",ai:p.aiDesc||"",combined:p.synthesis||"",internal:!!p.internal,frame:p.frame||null,marks:Array.isArray(p.marks)?p.marks:[]});}
   return{format:"field-notes-capture",version:1,title:n.title||"",deal:n.dealId?{id:n.dealId,Deal_Name:n.dealName||"",Account_Name:n.account||""}:null,sections:notesSections(n.text).map(function(x){return{name:x.name,body:x.body,internal:x.internal};}),photos:photos};
 }
 async function notesStartCapture(){
@@ -511,7 +556,7 @@ function notesShareRender(){
   if(NS.order.length){h+="<div class='stitle' style='margin-top:8px'>Photos (in this order)</div>";
     NS.order.forEach(function(id,j){var o=byId[id];if(!o)return;var dis=cust&&o.p.internal;
       h+="<div style='display:flex;gap:6px;align-items:center;margin-bottom:6px"+(dis?";opacity:.45":"")+"'><input type='checkbox' data-nph='"+notesEsc(id)+"'"+(NS.on[id]&&!dis?" checked":"")+(dis?" disabled":"")+" style='width:20px;height:20px'>"+
-        "<img data-nthumb='"+notesEsc(id)+"' style='width:44px;height:44px;object-fit:cover;border-radius:6px;background:#222'>"+
+        "<img data-nthumb='"+notesEsc(id)+"' style='width:44px;height:44px;object-fit:contain;border-radius:6px;background:#000'>"+
         "<div style='flex:1;font-size:13px'>Photo "+o.k+(o.p.internal?" &#128274;":"")+"<div style='font-size:11px;color:var(--dim)'>"+notesEsc(notesPhotoText(o.p).slice(0,60))+"</div></div>"+
         "<button class='bg bsm' data-nup='"+j+"'"+(j?"":" disabled")+">&#9650;</button><button class='bg bsm' data-ndn='"+j+"'"+(j<NS.order.length-1?"":" disabled")+">&#9660;</button></div>";});}
   h+="<div style='display:flex;flex-direction:column;gap:6px;margin-top:10px'>"+
@@ -522,7 +567,7 @@ function notesShareRender(){
     "<button class='bg bsm' data-ns='x'>CANCEL</button></div>"+
     "<div style='font-size:11px;color:var(--dim);margin-top:8px'>Share opens Android's share list: pick Zoho Mail or Gmail to email it, or Zoho Cliq to send it to a chat. The subject is the deal name.</div>";
   notesModal(h);
-  NS.order.forEach(function(id){var o=byId[id];if(o)notesPhotoData(o.p).then(function(d){var im=document.querySelector("[data-nthumb='"+id+"']");if(im&&d)im.src=d;});});
+  NS.order.forEach(function(id){var o=byId[id];if(o)notesPhotoShown(o.p,{customer:cust}).then(function(d){var im=document.querySelector("[data-nthumb='"+id+"']");if(im&&d)im.src=d;});});
   var box=el("notes-modal-box");
   box.onchange=function(e){var t=e.target;if(t.hasAttribute("data-nsec"))NS.secs[t.getAttribute("data-nsec")]=t.checked;if(t.hasAttribute("data-nph"))NS.on[t.getAttribute("data-nph")]=t.checked;};
   box.onclick=function(e){e.stopPropagation();var b=e.target.closest("[data-ns],[data-nup],[data-ndn]");if(!b)return;
@@ -554,10 +599,12 @@ function notesShareText(o){
 }
 async function notesBuildPdf(o){
   if(!window.jspdf||typeof buildPDF!=="function"){showToast("The PDF maker didn't load. Check signal and try again.",5000);return null;}
-  var ph=[];
-  for(var i=0;i<o.photos.length;i++){var p=o.photos[i],d=await notesPhotoData(p);if(!d)continue;
-    var dims=await new Promise(function(r){var im=new Image();im.onload=function(){r([im.naturalWidth,im.naturalHeight]);};im.onerror=function(){r([0,0]);};im.src=d;});
-    ph.push({display:d,desc:p.desc||"",aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",time:p.time||"",_rw:dims[0],_rh:dims[1]});}
+  // Same path as every report PDF: fpPdfPhotos() makes the picture each photo
+  // shows (chosen part, marks, drawn text filtered on a customer copy).
+  var list=[];
+  for(var i=0;i<o.photos.length;i++){var p=o.photos[i],full=await notesPhotoWithData(p);if(!full.display)continue;
+    list.push({id:p.id,display:full.display,w:p.w||0,h:p.h||0,frame:p.frame||null,marks:p.marks||[],desc:p.desc||"",aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",time:p.time||""});}
+  var ph=await fpPdfPhotos(list,true,o.label);
   var doc=buildPDF(o.raw,o.deal,ph,null,typeof currentTechnicianName==="function"?currentTechnicianName():"",o.label);
   var name=(typeof reportPdfFileName==="function"?reportPdfFileName(o.deal?o.deal.Account_Name:(o.n.title||"Note"),new Date(),o.label):"Note.pdf");
   return{doc:doc,name:name};
@@ -567,7 +614,7 @@ async function notesShareGo(a){
   if(!o.text&&!o.photos.length){showToast("Pick at least one section or photo",3000);return;}
   notesCloseModal();
   if(a==="mail"){location.href="mailto:?subject="+encodeURIComponent(o.subject)+"&body="+encodeURIComponent(notesShareText(o));return;}
-  if(a==="photos"){var files=[];for(var i=0;i<o.photos.length;i++){var src=o.cust?Object.assign({},o.photos[i],{synthesis:customerSafeText(o.photos[i].synthesis||o.photos[i].desc||"",o.keep),desc:"",aiDesc:""}):o.photos[i];var f=await notesPhotoFile(src,true);if(f)files.push(f);}
+  if(a==="photos"){var files=[];for(var i=0;i<o.photos.length;i++){var src=o.cust?Object.assign({},o.photos[i],{synthesis:customerSafeText(o.photos[i].synthesis||o.photos[i].desc||"",o.keep),desc:"",aiDesc:""}):o.photos[i];var f=await notesPhotoFile(src,true,{customer:o.cust});if(f)files.push(f);}
     return notesShare({files:files,text:notesShareText(o),title:o.subject});}
   showToast("Building the PDF...",15000);
   var r=await notesBuildPdf(o);if(!r)return;

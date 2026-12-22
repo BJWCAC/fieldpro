@@ -390,7 +390,12 @@ function fpSetPhotoInReport(id,on){fpApplyPhotoChoice(id,{hideInReport:!on});}
 var _fpEd=null;
 function fpOpenFrameEditor(id,sourceName){
   var source=fpPhotoSource(sourceName||"report");
-  var p=source.find(id);
+  // A tab whose pictures live in IndexedDB (Notes) gives load(), which resolves
+  // the photo with its picture; the rest give find().
+  if(source.load){Promise.resolve(source.load(id)).then(function(p){fpOpenFrameEditorOn(id,source,p);},function(){fpOpenFrameEditorOn(id,source,null);});return;}
+  fpOpenFrameEditorOn(id,source,source.find(id));
+}
+function fpOpenFrameEditorOn(id,source,p){
   var src=fpPhotoSrc(p);
   if(!p||!(typeof fpHasPhotoDisplay==="function"?fpHasPhotoDisplay(src):src)){if(typeof showToast==="function")showToast("This photo is not on this device",4000);return;}
   fpCloseFrameEditor();

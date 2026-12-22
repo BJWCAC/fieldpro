@@ -402,7 +402,7 @@ function makeSandbox(){
   check("marks is one of the History photo choices",/HISTORY_PHOTO_CHOICE_KEYS=\[[^\]]*"marks"/.test(app));
 
   // Editor: Draw mode, tools, colours, Undo, Remove All Marks (asks first), Cancel.
-  var ed=sliceFn(pf,"fpOpenFrameEditor");
+  var ed=sliceFn(pf,"fpOpenFrameEditorOn");
   check("editor has Crop and Draw modes",ed.indexOf(">Crop<")>0&&ed.indexOf(">Draw<")>0);
   check("editor has Arrow, Circle and Text",ed.indexOf(">Arrow<")>0&&ed.indexOf(">Circle<")>0&&ed.indexOf(">Text<")>0);
   check("editor offers red, yellow, white, black with red first",sm.PHOTO_MARK_COLOR_ORDER.join()==="red,yellow,white,black");
@@ -416,11 +416,84 @@ function makeSandbox(){
   check("the editor preview draws the marks",/marks:e\.marks/.test(sliceFn(pf,"fpEdPreview")));
 
 
+  // ---- Notes tab (v435): same editor, same picture ----
+  var notesSrc=fs.readFileSync(path.join(root,"src","notes.js"),"utf8");
+  var nbp=sliceFn(notesSrc,"notesBuildPdf");
+  check("Notes PDF goes through fpPdfPhotos with the copy label",/await fpPdfPhotos\(list,true,o\.label\)/.test(nbp)&&nbp.indexOf("frame:p.frame")>0&&nbp.indexOf("marks:p.marks")>0);
+  var npf=sliceFn(notesSrc,"notesPhotoFile");
+  check("Notes shared photo file is the shown picture, Save to Phone the original",/opts\.original\?await notesPhotoData\(p\):await notesPhotoShown\(p,\{customer:!!opts\.customer\}\)/.test(npf));
+  check("Notes Save to Phone asks for the original",/if\(a==="save"\)\{notesCloseModal\(\);var f=await notesPhotoFile\(it\.photo,false,\{original:true\}\)/.test(notesSrc));
+  check("Notes shared photos filter drawn text on a customer copy",/notesPhotoFile\(src,true,\{customer:o\.cust\}\)/.test(notesSrc));
+  check("Notes grid shows the adjusted picture",/notesPhotoShown\(ps\[i\]\)/.test(sliceFn(notesSrc,"notesDrawPhotos")));
+  check("Notes full screen shows the adjusted picture",/notesPhotoShown\(p\)/.test(sliceFn(notesSrc,"notesViewShow")));
+  var npp=sliceFn(notesSrc,"notesPhotoPop");
+  check("Notes pop-up shows the adjusted picture and offers Adjust Photo",npp.indexOf("shown=await notesPhotoShown(p)")>0&&npp.indexOf(">ADJUST PHOTO<")>0&&npp.indexOf("notesAdjustPhoto(")>0);
+  check("Notes AI photo notes use the whole original",/var tmp=\{id:p\.id,display:d,/.test(npp));
+  check("Notes full screen offers Adjust",notesSrc.indexOf("data-v='a'>ADJUST<")>0&&/if\(a==="a"\)\{var pa=NV\.ids\[NV\.i\];if\(pa\)notesAdjustPhoto\(pa\);\}/.test(notesSrc));
+  check("Notes share list thumbnails show the picture that goes out",/notesPhotoShown\(o\.p,\{customer:cust\}\)/.test(notesSrc)&&/data-nthumb='"\+notesEsc\(id\)\+"' style='[^']*object-fit:contain/.test(notesSrc));
+  check("Notes note-to-capture file carries frame and marks",/internal:!!p\.internal,frame:p\.frame\|\|null,marks:Array\.isArray\(p\.marks\)\?p\.marks:\[\]/.test(sliceFn(notesSrc,"notesToFile")));
+  check("Notes grid shows the whole picture",/\.notes-ph img\{[^}]*object-fit:contain/.test(css));
+  check("Capture photos in the Notes viewer use the Capture editor",/if\(N\.src==="capture"\)\{fpOpenFrameEditor\(id,"report"\);return;\}/.test(sliceFn(notesSrc,"notesAdjustPhoto")));
+
+  // Notes: a choice is saved on the note, the original bytes are not touched.
+  var nsb=makeSandbox();
+  var note={id:"n1",photos:[{id:"nt1",desc:"x"},{id:"nt2"}]},puts=0,draws=0;
+  nsb.N={src:null,photos:{nt1:"data:fake;400;300;np"}};
+  nsb.notesCurrent=function(){return note;};nsb.notesPut=function(){puts++;};nsb.notesDrawPhotos=function(){draws++;};
+  nsb.el=function(){return null;};nsb.notesViewShow=function(){};
+  vm.runInContext(["notesSrc","notesFindPhoto","notesApplyPhotoChoice","notesPhotoWithData","notesPhotoShown"].map(function(n){return sliceFn(notesSrc,n);}).join("\n")+"\nfunction notesPhotoData(p){return Promise.resolve(N.photos[p.id]||\"\");}",nsb);
+  check("Notes: a crop and marks are saved on the note",nsb.notesApplyPhotoChoice("nt1",{frame:{x:0.5,y:0,w:0.5,h:1},marks:[{type:"circle",x:0.6,y:0.1,x2:0.9,y2:0.5}]})===true&&note.photos[0].frame.x===0.5&&note.photos[0].marks.length===1&&puts===1&&draws===1);
+  check("Notes: the same choice twice is not a change",nsb.notesApplyPhotoChoice("nt1",{frame:{x:0.5,y:0,w:0.5,h:1},marks:[{type:"circle",x:0.6,y:0.1,x2:0.9,y2:0.5}]})===false&&puts===1);
+  check("Notes: the original picture is not touched",nsb.N.photos.nt1==="data:fake;400;300;np"&&!("display" in note.photos[0]));
+  var shown=await nsb.notesPhotoShown(note.photos[0]);
+  check("Notes: the shown picture is the chosen part with marks",shown.indexOf("data:image/jpeg;crop;200,0,200,300;of;data:fake;400;300;np")===0&&/;marks\d+$/.test(shown),shown);
+  nsb.notesApplyPhotoChoice("nt1",{frame:null,marks:[]});
+  check("Notes: Show Whole Photo with no marks shows the original again",(await nsb.notesPhotoShown(note.photos[0]))==="data:fake;400;300;np");
+
+  // ---- Assets and Internal Assets (v435) ----
+  var asb=makeSandbox();
+  var astate={photos:[],lastUploadedPhotoFingerprints:{},saved:true},queue=[],adraft=0;
+  asb.ast=function(){return astate;};
+  asb.renderAssetPhotos=function(){};asb.scheduleAssetDraftSave=function(){adraft++;};
+  asb.getPendingUploads=function(){return queue.slice();};asb.savePendingUploads=function(q){queue=q.slice();};asb.enqueuePendingUpload=function(it){queue.push(it);};
+  asb.assetInput=function(){return "Asset";};asb.fpIdbIsPersisted=function(){return false;};asb.assetPhotoEnsureId=function(p){return p;};
+  asb.assetPhotoHasData=function(p){return !!(p&&p.data);};asb.assetPhotoDataUrl=function(p){return p.data;};
+  vm.runInContext(["fpPhotoFrameField","fpPhotoMarksField","assetPhotoForStorage","assetPhotosToUpload","assetPhotoNeedsView","assetPhotoUploadKey","assetPhotoUploadData","assetFindPhoto","assetApplyPhotoChoice","enqueueAssetPhotoUpload"].map(function(n){return sliceFn(app,n);}).join("\n"),asb);
+  var ap={id:"ap:1",data:"data:fake;1200;900;nameplate",fingerprint:"fp1",name:"n.jpg",shortDescription:"Nameplate",photoRole:"transmitter"};
+  astate.photos=[ap];astate.lastUploadedPhotoFingerprints={fp1:true};
+  check("Assets: an unchanged photo keeps its old upload key (nothing re-attached)",asb.assetPhotoUploadKey(ap)==="fp1"&&asb.assetPhotosToUpload().length===0);
+  check("Assets: an adjusted photo is a new picture to attach",asb.assetApplyPhotoChoice("ap:1",{frame:{x:0,y:0,w:0.5,h:0.5},marks:[]})===true&&asb.assetPhotoUploadKey(ap)!=="fp1"&&asb.assetPhotosToUpload().length===1&&astate.saved===false&&adraft===1);
+  var key1=asb.assetPhotoUploadKey(ap);
+  asb.assetApplyPhotoChoice("ap:1",{marks:[{type:"arrow",x:0.1,y:0.1,x2:0.3,y2:0.3}]});
+  check("Assets: new marks make a new picture too",asb.assetPhotoUploadKey(ap)!==key1);
+  var up=await asb.assetPhotoUploadData(ap);
+  check("Assets: the adjusted picture is what gets attached",up.indexOf("data:image/jpeg;crop;0,0,600,450;of;data:fake;1200;900;nameplate")===0&&/;marks\d+$/.test(up),up);
+  check("Assets: the original stays on the phone",ap.data==="data:fake;1200;900;nameplate");
+  var stored=asb.assetPhotoForStorage(ap);
+  check("Assets: the asset draft keeps the choices",stored.frame&&stored.frame.w===0.5&&stored.marks.length===1&&stored.data===ap.data);
+  asb.enqueueAssetPhotoUpload("eq1",ap,"a.jpg","offline",up);
+  check("Assets: Pending Sync gets the adjusted picture and its key",queue.length===1&&queue[0].imageData===up&&queue[0].fingerprint===asb.assetPhotoUploadKey(ap)&&queue[0].photoId==="ap:1");
+  asb.enqueueAssetPhotoUpload("eq1",ap,"a.jpg","offline",up);
+  check("Assets: the same picture is not queued twice",queue.length===1);
+  asb.assetApplyPhotoChoice("ap:1",{frame:null});
+  asb.enqueueAssetPhotoUpload("eq1",ap,"a.jpg","offline","data:new");
+  check("Assets: a newer crop replaces the one waiting in Pending Sync",queue.length===1&&queue[0].imageData==="data:new"&&queue[0].fingerprint===asb.assetPhotoUploadKey(ap));
+  var noView=Object.assign({},ap,{frame:null,marks:[]});
+  check("Assets: a photo with no choices attaches the original",(await asb.assetPhotoUploadData(noView))===ap.data);
+  var save=app.slice(app.indexOf("var photosToUpload=assetPhotosToUpload();"),app.indexOf("ast().saved=true;",app.indexOf("var photosToUpload=assetPhotosToUpload();")));
+  check("Assets: the save attaches the adjusted picture and records its key",save.indexOf("var upData=await assetPhotoUploadData(ap);")>0&&save.indexOf("compressPhoto(upData,")>0&&save.indexOf("lastUploadedPhotoFingerprints[assetPhotoUploadKey(ap)]=true")>0&&save.indexOf("onePhotoErr.message||String(onePhotoErr),upData)")>0);
+  var rap=sliceFn(app,"renderAssetPhotos");
+  check("Assets: grid shows the adjusted picture and offers Adjust Photo",rap.indexOf("fpPhotoImgHtml(p,\"Asset photo\"")>0&&rap.indexOf(">Adjust Photo<")>0&&rap.indexOf("fpFillPhotoViews(grid,assetFindPhoto)")>0);
+  check("Assets: Adjust Photo is 44px",/\.asset-photo-adj\{[^}]*min-height:44px/.test(css));
+  check("Assets: grid shows the whole picture",/\.asset-photo-item img\{[^}]*object-fit:contain/.test(css));
+  check("Assets: AI nameplate reading still uses the original",sliceFn(app,"assetPhotosForExtract").indexOf("fpPhotoView")<0);
+
+
   // ---- Editor, markup, CSS ----
   check("editor uses pointer events",/addEventListener\("pointerdown"/.test(pf)&&/setPointerCapture/.test(pf));
   check("editor offers Use This View, Show Whole Photo, Cancel",pf.indexOf(">Use This View<")>0&&pf.indexOf(">Show Whole Photo<")>0&&pf.indexOf(">Cancel<")>0);
   check("editor preview uses fpPhotoView, the PDF's function",/fpEdPreview[\s\S]*fpPhotoView\(/.test(sliceFn(pf,"fpEdPreview")));
-  check("editor reopens on the saved box over the whole original",sliceFn(pf,"fpOpenFrameEditor").indexOf("img.src=src")>0&&sliceFn(pf,"fpOpenFrameEditor").indexOf("fpNormalizeFrame(p.frame)")>0);
+  check("editor reopens on the saved box over the whole original",sliceFn(pf,"fpOpenFrameEditorOn").indexOf("img.src=src")>0&&sliceFn(pf,"fpOpenFrameEditorOn").indexOf("fpNormalizeFrame(p.frame)")>0);
   check("photo stage has touch-action:none",/\.pf-stage\{[^}]*touch-action:none/.test(css));
   check("handle touch targets are 44px",/\.pf-h\{[^}]*width:44px;height:44px/.test(css));
   check("Capture card shows the whole picture",/\.pcard img\{[^}]*object-fit:contain[^}]*\}/.test(css)&&/\.pcard img\{[^}]*max-height:320px/.test(css)&&/\.pcard img\{[^}]*background:#000/.test(css));

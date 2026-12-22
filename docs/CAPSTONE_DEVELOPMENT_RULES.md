@@ -387,6 +387,34 @@ first). Every button is at least 44 px. **Cancel** discards changes from both mo
 - AI photo notes, WorkDrive, Save to Phone and the parts lookup still use the whole
   original without marks.
 
+### Adjust Photo on every tab with pictures (v435)
+
+One editor (`fpOpenFrameEditor(id, source)`) for Capture, Report, Notes, Assets and
+Internal Assets. Each tab registers a source with `fpRegisterPhotoSource(name,
+{find, load?, apply})`: `find` returns the photo, `load` (Notes, whose pictures live
+in IndexedDB) resolves it with its picture, `apply(id, {frame, marks})` saves the
+choice where that tab keeps it. `fpPhotoSrc()` reads `.display` or, for asset photos,
+`.data`.
+
+- **Notes** (`src/notes.js`): the grid, pop-up, full screen, share list and shared
+  photo files show `notesPhotoShown()` (the picture `fpPhotoView()` makes); the pop-up
+  and full screen offer Adjust Photo. `notesBuildPdf()` goes through
+  `fpPdfPhotos(list, true, label)`, so drawn text is filtered on a customer copy.
+  Save to Phone (`notesPhotoFile(p, cap, {original:true})`) and AI photo notes use the
+  whole original. Choices travel to a capture through `notesToFile()` and
+  `fieldNotesCaptureToDraft()`. Capture photos opened from the Notes viewer use the
+  Capture editor.
+- **Assets / Internal Assets**: `p.data` stays the whole original on the phone; what
+  gets attached in Zoho is `assetPhotoUploadData(p)`. A changed crop or marks is a new
+  picture: `assetPhotoUploadKey()` (fingerprint plus view key) decides the "already
+  attached" skip and the Pending Sync skip, and a newer crop replaces the one waiting in
+  Pending Sync (`enqueueAssetPhotoUpload()` stores `photoId`). A photo with no choices
+  keeps its old key, so nothing already attached is sent again. `assetPhotoForStorage()`
+  keeps `frame` and `marks` in the asset draft. The AI nameplate reading uses the original.
+- Grids show the whole picture (`object-fit:contain`).
+- The Results label-scan photo gets no editor; reading photos will use this editor when
+  those screens are built (`docs/RESULTS_TAB_DESIGN.md`).
+
 ### Report links in the Zoho note (v433)
 
 - The deal note opens with `REPORT PDF: <link>` and `PICTURES AND FILES: <link>`, right

@@ -21,6 +21,8 @@ function sliceFn(name,nextName){
   return src.slice(start,end);
 }
 var SEC_IDS=["sec1","sec2","sec3","sec4","sec5","sec6","sec7","sec8","sec9","sec10"];
+var pfm=require("../src/photo-framing.js"),fpNormalizeFrame=pfm.fpNormalizeFrame,fpNormalizeMarks=pfm.fpNormalizeMarks;
+eval(sliceFn("fpPhotoFrameField","fpPhotoForStorage"));
 eval(sliceFn("fieldNotesCaptureToDraft","importFieldNotesFile"));
 
 var img="data:image/jpeg;base64,"+"A".repeat(200);
@@ -34,7 +36,7 @@ var file={
     {name:"Parts (internal)",body:"- Photo 2: Rosemount 3051 · S/N 0123456",internal:true}
   ],
   photos:[
-    {label:"Photo 1",dataUrl:img,mine:"Flume",ai:"Parshall flume",combined:"Parshall flume, clean",w:800,h:600},
+    {label:"Photo 1",dataUrl:img,mine:"Flume",ai:"Parshall flume",combined:"Parshall flume, clean",w:800,h:600,frame:{x:0.1,y:0.2,w:0.5,h:0.5},marks:[{id:"m1",type:"arrow",x:0.2,y:0.2,x2:0.4,y2:0.4,color:"red"},{id:"m2",type:"text",x:0.1,y:0.1,text:"Debris here",color:"yellow"}]},
     {label:"Photo 2",dataUrl:"javascript:alert(1)",mine:"bad"},
     {label:"Photo 3",dataUrl:img,internal:true,mine:"Nameplate"}
   ]
@@ -48,6 +50,8 @@ check("internal Parts go to section 2",/S\/N 0123456/.test(d.sections.sec2),d.se
 check("every section id is present",SEC_IDS.every(function(id){return typeof d.sections[id]==="string";}));
 check("non-image photo dropped",d.photos.length===2,String(d.photos.length));
 check("photo notes map to desc/aiDesc/synthesis",d.photos[0].desc==="Flume"&&d.photos[0].aiDesc==="Parshall flume"&&d.photos[0].synthesis==="Parshall flume, clean");
+check("Adjust Photo choices come with the photo (v435)",d.photos[0].frame&&d.photos[0].frame.x===0.1&&d.photos[0].frame.w===0.5&&d.photos[0].marks.length===2&&d.photos[0].marks[1].text==="Debris here"&&d.photos[0].marks[1].color==="yellow",JSON.stringify(d.photos[0]));
+check("a photo with no choices shows whole with no marks",d.photos[1].frame===null&&Array.isArray(d.photos[1].marks)&&!d.photos[1].marks.length);
 check("photo ids are unique",d.photos[0].id!==d.photos[1].id);
 check("photo display is the data URL",d.photos[0].display===img);
 check("nothing linked to Zoho yet",!d.currentHistoryId&&!d.report&&d.photos.every(function(p){return p.syncStatus==="not_synced";}));
