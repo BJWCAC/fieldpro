@@ -421,3 +421,29 @@ body.pf-open{overflow:hidden}
 .pf-prev img{display:block;max-width:100%;max-height:28vh;object-fit:contain}
 .pf-acts{display:flex;gap:8px;flex-wrap:wrap;align-self:stretch;padding-bottom:4px}
 .pf-acts button{flex:1 1 30%;min-height:44px}
+
+/* Adjust Photo, Draw mode (v434): arrows, circles, text; 44 px touch targets */
+.pf-modes{display:flex;gap:6px;align-self:stretch}
+.pf-mode{flex:1;min-height:44px;background:#0d2522;color:#cde7e2;border:1px solid #1f3b37;border-radius:8px;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:15px;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.pf-mode.on{background:#00c0a0;color:#001a18;border-color:#00c0a0}
+.pf-tools{display:none;align-self:stretch;flex-direction:column;gap:6px}
+.pf-mode-draw .pf-tools{display:flex}
+.pf-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pf-tool,.pf-act{min-height:44px;min-width:44px;padding:0 12px;background:#0d2522;color:#e6f2ef;border:1px solid #1f3b37;border-radius:8px;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:14px;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
+.pf-tool{flex:1}
+.pf-tool.on{background:#e6f2ef;color:#001a18;border-color:#e6f2ef}
+.pf-act:disabled{opacity:.4}
+.pf-del:not(:disabled){border-color:#ef4444;color:#fca5a5}
+.pf-sw{width:44px;height:44px;border-radius:50%;border:2px solid #1f3b37;background:transparent;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.pf-sw span{width:26px;height:26px;border-radius:50%;box-shadow:0 0 0 2px #0008}
+.pf-sw.on{border-color:#00c0a0;box-shadow:0 0 0 2px #00c0a0}
+.pf-sw-red span{background:#e11d2e}.pf-sw-yellow span{background:#facc15}.pf-sw-white span{background:#fff}.pf-sw-black span{background:#111;box-shadow:0 0 0 2px #fff8}
+.pf-text{flex:1;min-height:44px;font-size:16px;padding:0 10px;border-radius:8px;border:1px solid #1f3b37;background:#fff;color:#0f2420}
+.pf-marks{position:absolute;left:0;top:0;pointer-events:none}
+.pf-mode-draw .pf-box{pointer-events:none;border-style:dashed;border-color:#ffffff99}
+.pf-mode-draw .pf-h{display:none}
+.pf-mh-layer{position:absolute;inset:0;pointer-events:none}
+.pf-mh{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;display:flex;align-items:center;justify-content:center;pointer-events:auto;z-index:3;cursor:grab}
+.pf-mh span{width:16px;height:16px;border-radius:50%;background:#00c0a0;border:2px solid #fff;box-shadow:0 0 3px #000}
+.pf-acts2 button{flex:1 1 100%}
+.pf-acts2 button:disabled{opacity:.45}

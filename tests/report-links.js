@@ -195,7 +195,7 @@ var RL=require(path.join(root,"src","report-links.js"));
   check("View restores the links",/A\.workdrivePdfUrl=r\.workdrivePdfUrl\|\|null;A\.workdriveFolderUrl=r\.workdriveFolderUrl\|\|null;/.test(sliceFn(app,"viewHist")));
   check("Open + Continue restores the links",/A\.workdrivePdfUrl=r\.workdrivePdfUrl\|\|null;A\.workdriveFolderUrl=r\.workdriveFolderUrl\|\|null;/.test(sliceFn(app,"loadHistoryRecordIntoCapture")));
   var mctx={};vm.createContext(mctx);
-  ["historyValueIsEmpty","mergeHistoryPhotoData","mergeHistoryRecord","fpPhotoMeta","fpPhotoFrameField","videoForStorage","newVideoEntry"].forEach(function(n){vm.runInContext(sliceFn(app,n),mctx);});
+  ["historyValueIsEmpty","mergeHistoryPhotoData","mergeHistoryRecord","fpPhotoMeta","fpPhotoFrameField","fpPhotoMarksField","videoForStorage","newVideoEntry"].forEach(function(n){vm.runInContext(sliceFn(app,n),mctx);});
   vm.runInContext(["HISTORY_CONTENT_KEYS","HISTORY_PHOTO_TEXT_KEYS","HISTORY_PHOTO_CHOICE_KEYS","HISTORY_FILE_LINK_KEYS"].map(function(k){return new RegExp("var "+k+"=[^\\n]*").exec(app)[0];}).join("\n"),mctx);
   var saved={id:"r1",report:"x",workdrivePdfUrl:"https://pdf",workdriveFolderUrl:"https://folder",photoData:[{id:"p1",desc:"d",wdUrl:"https://w/p1"}],videos:[{id:"v1",wdUrl:"https://w/v1"}]};
   var resave=mctx.mergeHistoryRecord(saved,{id:"r1",report:"x",photoData:[{id:"p1",desc:"d",wdUrl:""}],videos:[{id:"v1",wdUrl:""}]},true);

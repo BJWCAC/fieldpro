@@ -66,11 +66,18 @@ function makeSandbox(){
       createElement:function(tag){
         if(tag!=="canvas")return{setAttribute:function(){},getAttribute:function(){return null;}};
         var cv={width:0,height:0,_draw:null};
-        cv.getContext=function(){return{drawImage:function(img,sx,sy,sw,sh,dx,dy,dw,dh){cv._draw={src:img._src,sx:sx,sy:sy,sw:sw,sh:sh,dw:dw,dh:dh};}};};
+        cv._ops=[];
+        cv.getContext=function(){
+          var ctx={drawImage:function(img,sx,sy,sw,sh,dx,dy,dw,dh){cv._draw={src:img._src,sx:sx,sy:sy,sw:sw,sh:sh,dw:dw,dh:dh};},
+            save:function(){},restore:function(){},beginPath:function(){},closePath:function(){},moveTo:function(x,y){cv._ops.push(["moveTo",x,y]);},lineTo:function(x,y){cv._ops.push(["lineTo",x,y]);},
+            ellipse:function(x,y,rx,ry){cv._ops.push(["ellipse",x,y,rx,ry]);},stroke:function(){cv._ops.push(["stroke",ctx.strokeStyle,ctx.lineWidth]);},fill:function(){cv._ops.push(["fill",ctx.fillStyle]);},
+            fillText:function(t,x,y){cv._ops.push(["fillText",t,x,y,ctx.font,ctx.fillStyle]);},strokeText:function(t){cv._ops.push(["strokeText",t,ctx.strokeStyle]);},measureText:function(t){return{width:String(t).length*10};}};
+          return ctx;};
         cv.toDataURL=function(type,q){
           var d=cv._draw;
           sb.lastJpegQuality=q;
-          return "data:image/jpeg;crop;"+d.sx+","+d.sy+","+d.sw+","+d.sh+";of;"+d.src+";"+cv.width+"x"+cv.height;
+          sb.lastOps=cv._ops;
+          return "data:image/jpeg;crop;"+d.sx+","+d.sy+","+d.sw+","+d.sh+";of;"+d.src+";"+cv.width+"x"+cv.height+(cv._ops.length?";marks"+cv._ops.length:"");
         };
         return cv;
       },
@@ -216,7 +223,7 @@ function makeSandbox(){
   // ---- The fields survive every copy ----
   var ctx={fpIdbIsPersisted:function(id){return id==="idb";},fpHasPhotoDisplay:sb.fpHasPhotoDisplay,fpNormalizeFrame:sb.fpNormalizeFrame,historyValueIsEmpty:null};
   vm.createContext(ctx);
-  ["fpPhotoMeta","fpPhotoFrameField","fpPhotoForStorage","stripHistoryPhotoDisplay","historyValueIsEmpty","mergeHistoryPhotoData","mergeHistoryRecord"].forEach(function(n){vm.runInContext(sliceFn(app,n),ctx);});
+  ["fpPhotoMeta","fpPhotoFrameField","fpPhotoMarksField","fpPhotoForStorage","stripHistoryPhotoDisplay","historyValueIsEmpty","mergeHistoryPhotoData","mergeHistoryRecord"].forEach(function(n){vm.runInContext(sliceFn(app,n),ctx);});
   vm.runInContext(/var HISTORY_CONTENT_KEYS=[^\n]*/.exec(app)[0]+"\n"+/var HISTORY_PHOTO_TEXT_KEYS=[^\n]*/.exec(app)[0]+"\n"+/var HISTORY_PHOTO_CHOICE_KEYS=[^\n]*/.exec(app)[0]+"\n"+/var HISTORY_FILE_LINK_KEYS=[^\n]*/.exec(app)[0],ctx);
   var framed={id:"p1",display:"data:fake;10;10;x",label:"l",desc:"d",time:"t",w:10,h:10,frame:{x:0.1,y:0.1,w:0.5,h:0.5},hideInReport:true};
   var meta=ctx.fpPhotoMeta(framed);
@@ -228,16 +235,16 @@ function makeSandbox(){
   check("a photo saved before framing reads as whole and included",oldMeta.frame===null&&oldMeta.hideInReport===false);
   // Every hand-written photo copy that lists phoneSource also lists the two fields.
   var copyRe=/phoneSource:(p|photo)\.phoneSource\|\|""[^}]*\}/g,cm,missing=[];
-  while((cm=copyRe.exec(app))){if(cm[0].indexOf("frame:")<0||cm[0].indexOf("hideInReport:")<0)missing.push(app.slice(cm.index-80,cm.index));}
-  check("every photo copy listing phoneSource carries frame and hideInReport",!missing.length,missing.join("\n  "));
+  while((cm=copyRe.exec(app))){if(cm[0].indexOf("frame:")<0||cm[0].indexOf("marks:")<0||cm[0].indexOf("hideInReport:")<0)missing.push(app.slice(cm.index-80,cm.index));}
+  check("every photo copy listing phoneSource carries frame, marks and hideInReport",!missing.length,missing.join("\n  "));
   var gen=app.indexOf("var savedPhotos=photoSrc.map(");
-  check("Generate copy carries the fields",gen>0&&app.slice(gen,app.indexOf("\n",gen)).indexOf("frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport")>0);
+  check("Generate copy carries the fields",gen>0&&app.slice(gen,app.indexOf("\n",gen)).indexOf("frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:!!p.hideInReport")>0);
   var upd=sliceFn(app,"updateReportPhotos");
-  check("Update Photos copy carries the fields",upd.indexOf("frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport")>0);
+  check("Update Photos copy carries the fields",upd.indexOf("frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:!!p.hideInReport")>0);
   var oc=sliceFn(app,"loadHistoryRecordIntoCapture");
-  check("Open + Continue copy carries the fields",oc.indexOf("frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport")>0);
+  check("Open + Continue copy carries the fields",oc.indexOf("frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:!!p.hideInReport")>0);
   var cop=sliceFn(app,"clearOldPhotos");
-  check("clearOldPhotos keeps the choices",cop.indexOf("frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport")>0);
+  check("clearOldPhotos keeps the choices",cop.indexOf("frame:fpPhotoFrameField(p.frame),marks:fpPhotoMarksField(p.marks),hideInReport:!!p.hideInReport")>0);
   var exp=sliceFn(app,"exportHistory"),imp=sliceFn(app,"importHistory");
   check("History export writes the whole photo record",exp.indexOf("Object.assign({},r,{photoData:pd})")>0);
   check("History import stores through fpPhotoForStorage",imp.indexOf("photoData:r.photoData.map(fpPhotoForStorage)")>0);
@@ -309,11 +316,111 @@ function makeSandbox(){
   check("the older queued bytes are freed",deleted.indexOf("pu:a")>=0);
   check("other queued items are left alone",q.some(function(i){return i.id==="b";}));
 
+  // ---- Marks: arrows, circles, text drawn on a photo (v434) ----
+  var sm=makeSandbox();
+  var redStart=app.indexOf("var CUSTOMER_COPY_GAP"),redEnd=app.indexOf("function customerCopyRedactionCount()");
+  vm.runInContext(app.slice(redStart,redEnd),sm);
+  var nm=sm.fpNormalizeMarks([
+    {id:"a",type:"arrow",x:-1,y:0.2,x2:2,y2:0.4,color:"purple",size:9},
+    {id:"b",type:"triangle",x:0.1,y:0.1},
+    {id:"c",type:"text",x:0.5,y:0.5,text:"   "},
+    {id:"d",type:"text",x:0.5,y:0.5,text:"Leak here",color:"yellow"}
+  ]);
+  check("marks: unknown types and empty text are dropped",nm.length===2&&nm[0].id==="a"&&nm[1].id==="d");
+  check("marks: positions clamp to the photo, colour and size to the allowed set",nm[0].x===0&&nm[0].x2===1&&nm[0].color==="red"&&nm[0].size===4&&nm[1].color==="yellow");
+  check("marks: key changes when a mark moves",sm.fpMarksKey([{type:"arrow",x:0.1,y:0.1,x2:0.5,y2:0.5}])!==sm.fpMarksKey([{type:"arrow",x:0.1,y:0.1,x2:0.6,y2:0.5}]));
+  check("marks: empty list and none have the same key",sm.fpMarksKey([])===""&&sm.fpMarksKey(null)==="");
+
+  // A photo with marks and no frame is drawn, never returned as the original.
+  var mp={id:"mk1",display:"data:fake;1000;500;orig",w:1000,h:500,frame:null,marks:[{id:"a",type:"arrow",x:0.1,y:0.2,x2:0.5,y2:0.6,color:"red"}]};
+  var mv=await sm.fpPhotoView(mp);
+  check("marks without a frame still make a new picture",mv.display!==mp.display&&mv.display.indexOf("data:image/jpeg;crop;0,0,1000,500;of;data:fake;1000;500;orig")===0&&/;marks\d+$/.test(mv.display),mv.display);
+  check("marks without a frame: the cached view is used, not the original",sm.fpPhotoViewCached(mp)&&sm.fpPhotoViewCached(mp).display===mv.display);
+  check("marks without a frame: a card waits for the drawn picture",sm.fpPhotoImgHtml(Object.assign({},mp,{marks:[{type:"circle",x:0.1,y:0.1,x2:0.3,y2:0.3}]}),"x").indexOf("data-fp-view='mk1'")>0);
+  var arrowOps=sm.lastOps.filter(function(o){return o[0]==="lineTo"||o[0]==="moveTo";});
+  check("arrow is drawn from its start in photo pixels",arrowOps.length&&Math.abs(arrowOps[0][1]-100)<1e-6&&Math.abs(arrowOps[0][2]-100)<1e-6,JSON.stringify(arrowOps[0]));
+  check("display untouched by marks",mp.display==="data:fake;1000;500;orig");
+  var noMarks=await sm.fpPhotoView({id:"mk2",display:"data:fake;1000;500;orig",frame:null,marks:[]});
+  check("an emptied marks list shows the original again",noMarks.display==="data:fake;1000;500;orig"&&noMarks.framed===false);
+
+  // Cache key includes the marks: a moved mark makes a new picture.
+  var mp2=Object.assign({},mp,{marks:[{id:"a",type:"arrow",x:0.1,y:0.2,x2:0.9,y2:0.6,color:"red"}]});
+  check("cache key includes the marks",sm.fpPhotoViewCacheKey(mp)!==sm.fpPhotoViewCacheKey(mp2)&&sm.fpPhotoViewCached(mp2)===null);
+
+  // Marks are in fractions of the original: with a crop they land where they pointed.
+  var fp={id:"mk3",display:"data:fake;1000;1000;o",frame:{x:0.5,y:0.5,w:0.5,h:0.5},marks:[{id:"c",type:"circle",x:0.6,y:0.6,x2:0.8,y2:0.8,color:"white"}]};
+  await sm.fpPhotoView(fp);
+  var el=sm.lastOps.filter(function(o){return o[0]==="ellipse";})[0];
+  check("a circle under a crop is placed in the cropped picture",el&&Math.abs(el[1]-200)<1e-6&&Math.abs(el[2]-200)<1e-6&&Math.abs(el[3]-100)<1e-6,JSON.stringify(el));
+  var strokes=sm.lastOps.filter(function(o){return o[0]==="stroke";});
+  check("each mark gets a contrasting outline under its colour",strokes.length>=2&&strokes[0][1]==="#111111"&&strokes[1][1]==="#ffffff");
+  // Line width follows the shown picture, so a tight crop does not make hairlines.
+  check("mark size comes from the shown picture",Math.abs(strokes[1][2]-500*sm.PHOTO_MARK_STROKE)<1e-6,String(strokes[1][2]));
+
+  // Customer copy: drawn text goes through the filter; nothing left → mark dropped.
+  var tp={id:"mk4",display:"data:fake;800;600;t",frame:null,marks:[
+    {id:"t1",type:"text",x:0.1,y:0.1,text:"Replaced Honeywell DR4500A pen arm",color:"red"},
+    {id:"t2",type:"text",x:0.1,y:0.5,text:"SN 12345678",color:"red"},
+    {id:"t3",type:"text",x:0.1,y:0.8,text:"Leak at flange",color:"red"}]};
+  var vis=sm.fpVisibleMarks(tp.marks,{customer:true});
+  check("customer copy: a model number is taken out of drawn text",vis[0]&&vis[0].text.indexOf("DR4500A")<0&&/pen arm/.test(vis[0].text),JSON.stringify(vis));
+  check("customer copy: a text mark with nothing left is dropped",vis.every(function(m){return m.id!=="t2";}),JSON.stringify(vis));
+  check("customer copy: ordinary text survives",vis.some(function(m){return m.id==="t3"&&m.text==="Leak at flange";}));
+  check("customer copy: the stored text is never changed",tp.marks[0].text==="Replaced Honeywell DR4500A pen arm"&&tp.marks[1].text==="SN 12345678");
+  check("internal copy: drawn text is kept as written",sm.fpVisibleMarks(tp.marks,{}).length===3);
+  check("cache key includes the copy type",sm.fpPhotoViewCacheKey(tp,{customer:true})!==sm.fpPhotoViewCacheKey(tp,{customer:false}));
+  var cust=await sm.fpPdfPhotos([tp],true,"Customer Copy");
+  var drawn=sm.lastOps.filter(function(o){return o[0]==="fillText";}).map(function(o){return o[1];}).join("|");
+  check("customer copy PDF: the drawn picture carries the filtered text",drawn.indexOf("DR4500A")<0&&drawn.indexOf("12345678")<0&&drawn.indexOf("Leak at flange")>=0,drawn);
+  await sm.fpPdfPhotos([tp],true,"Internal Copy");
+  var drawnI=sm.lastOps.filter(function(o){return o[0]==="fillText";}).map(function(o){return o[1];}).join("|");
+  check("internal copy PDF: the drawn picture keeps every word",drawnI.indexOf("DR4500A")>=0&&drawnI.indexOf("12345678")>=0,drawnI);
+  check("customer and internal pictures are cached separately",!!sm.fpPhotoViewCached(tp,{customer:true})&&!!sm.fpPhotoViewCached(tp,{customer:false})&&sm.fpPhotoViewCached(tp,{customer:true}).display!==sm.fpPhotoViewCached(tp,{customer:false}).display);
+  check("Report tab passes the copy type to the photo picture",sliceFn(app,"renderReport").indexOf("fpPhotoImgHtml(p,off?\"Photo not in the PDF\":\"Photo \"+num,{customer:customerSafe})")>0);
+  var callers=[app,fs.readFileSync(path.join(root,"src","report-links.js"),"utf8")].join("\n").match(/await fpPdfPhotos\([^;]*\)/g)||[];
+  check("every PDF passes the copy type to fpPdfPhotos",callers.length>=4&&callers.every(function(c){return c.split(",").length>=3;}),callers.join("\n  "));
+
+  // Applying marks: both copies, History, draft, PDF out of date; an emptied list sticks.
+  var sb3=makeSandbox();
+  var hist3=[{id:"r9",report:"x",photoData:[{id:"p1",display:"",idb:1,marks:[{id:"a",type:"arrow",x:0.1,y:0.1,x2:0.5,y2:0.5,color:"red"}]}]}];
+  sb3.getHistory=function(){return JSON.parse(JSON.stringify(hist3));};
+  sb3.persistHistoryRecords=function(h){hist3=h;return{saved:true};};
+  sb3.renderHistory=function(){};sb3.saveCaptureDraftNow=function(){};sb3.renderPhotoCards=function(){};sb3.renderReport=function(){};
+  var c3={id:"p1",display:"data:fake;100;100;a",marks:hist3[0].photoData[0].marks.slice()},r3={id:"p1",display:"data:fake;100;100;a",marks:hist3[0].photoData[0].marks.slice()};
+  sb3.A.photos=[c3];sb3.A.reportPhotos=[r3];sb3.A.report="## Done";sb3.A.currentHistoryId="r9";
+  check("a marks change is a change",sb3.fpApplyPhotoChoice("p1",{marks:[{id:"a",type:"arrow",x:0.2,y:0.1,x2:0.5,y2:0.5,color:"red"}]})===true);
+  check("a marks change marks the PDF out of date",sb3.A.dealPdfStale===true&&hist3[0].dealPdfStale===true&&sb3.A.workdrivePdfUrl===null);
+  sb3.fpApplyPhotoChoice("p1",{marks:[]});
+  check("Remove All Marks writes an empty list to both copies and History",Array.isArray(c3.marks)&&!c3.marks.length&&Array.isArray(r3.marks)&&!r3.marks.length&&Array.isArray(hist3[0].photoData[0].marks)&&!hist3[0].photoData[0].marks.length);
+  var mctx=vm.createContext({console:console,Object:Object,Array:Array,JSON:JSON,fpIdbIsPersisted:function(){return false;},fpHasPhotoDisplay:function(){return false;},fpNormalizeFrame:sm.fpNormalizeFrame,fpNormalizeMarks:sm.fpNormalizeMarks});
+  vm.runInContext("var HISTORY_PHOTO_TEXT_KEYS=[\"desc\"];var HISTORY_CONTENT_KEYS=[];"+app.slice(app.indexOf("var HISTORY_PHOTO_CHOICE_KEYS"),app.indexOf("function mergeHistoryPhotoData")),mctx);
+  ["historyValueIsEmpty","mergeHistoryPhotoData"].forEach(function(n){vm.runInContext(sliceFn(app,n),mctx);});
+  var kept=mctx.mergeHistoryPhotoData([{id:"p1",marks:[{type:"arrow"}]}],[{id:"p1",marks:[]}]);
+  check("an emptied marks list sticks through a History merge",Array.isArray(kept[0].marks)&&kept[0].marks.length===0);
+  var old=mctx.mergeHistoryPhotoData([{id:"p1",marks:[{type:"arrow"}]}],[{id:"p1",desc:"x"}]);
+  check("a copy that never carried marks leaves them alone",old[0].marks&&old[0].marks.length===1);
+  check("marks is one of the History photo choices",/HISTORY_PHOTO_CHOICE_KEYS=\[[^\]]*"marks"/.test(app));
+
+  // Editor: Draw mode, tools, colours, Undo, Remove All Marks (asks first), Cancel.
+  var ed=sliceFn(pf,"fpOpenFrameEditor");
+  check("editor has Crop and Draw modes",ed.indexOf(">Crop<")>0&&ed.indexOf(">Draw<")>0);
+  check("editor has Arrow, Circle and Text",ed.indexOf(">Arrow<")>0&&ed.indexOf(">Circle<")>0&&ed.indexOf(">Text<")>0);
+  check("editor offers red, yellow, white, black with red first",sm.PHOTO_MARK_COLOR_ORDER.join()==="red,yellow,white,black");
+  check("editor has Undo, Delete and Remove All Marks",ed.indexOf("pf-undo")>0&&ed.indexOf("pf-delete")>0&&ed.indexOf(">Remove All Marks<")>0);
+  check("Remove All Marks asks first",/pf-clear[\s\S]*confirm\(/.test(ed));
+  check("Cancel saves nothing",/pf-cancel"\)\.onclick=fpCloseFrameEditor/.test(ed));
+  check("Use This View saves the box and the marks together",/apply\(e\.id,\{frame:box,marks:marks\}\)/.test(ed));
+  check("Show Whole Photo keeps the marks",/apply\(e\.id,\{frame:null,marks:marks\}\)/.test(ed));
+  check("editor works on copies of the marks",ed.indexOf("marks:fpNormalizeMarks(p.marks)")>0);
+  check("draw buttons and swatches are 44px",/\.pf-tool,\.pf-act\{[^}]*min-height:44px/.test(css)&&/\.pf-sw\{[^}]*width:44px;height:44px/.test(css)&&/\.pf-mh\{[^}]*width:44px;height:44px/.test(css));
+  check("the editor preview draws the marks",/marks:e\.marks/.test(sliceFn(pf,"fpEdPreview")));
+
+
   // ---- Editor, markup, CSS ----
   check("editor uses pointer events",/addEventListener\("pointerdown"/.test(pf)&&/setPointerCapture/.test(pf));
   check("editor offers Use This View, Show Whole Photo, Cancel",pf.indexOf(">Use This View<")>0&&pf.indexOf(">Show Whole Photo<")>0&&pf.indexOf(">Cancel<")>0);
   check("editor preview uses fpPhotoView, the PDF's function",/fpEdPreview[\s\S]*fpPhotoView\(/.test(sliceFn(pf,"fpEdPreview")));
-  check("editor reopens on the saved box over the whole original",sliceFn(pf,"fpOpenFrameEditor").indexOf("img.src=p.display")>0&&sliceFn(pf,"fpOpenFrameEditor").indexOf("fpNormalizeFrame(p.frame)")>0);
+  check("editor reopens on the saved box over the whole original",sliceFn(pf,"fpOpenFrameEditor").indexOf("img.src=src")>0&&sliceFn(pf,"fpOpenFrameEditor").indexOf("fpNormalizeFrame(p.frame)")>0);
   check("photo stage has touch-action:none",/\.pf-stage\{[^}]*touch-action:none/.test(css));
   check("handle touch targets are 44px",/\.pf-h\{[^}]*width:44px;height:44px/.test(css));
   check("Capture card shows the whole picture",/\.pcard img\{[^}]*object-fit:contain[^}]*\}/.test(css)&&/\.pcard img\{[^}]*max-height:320px/.test(css)&&/\.pcard img\{[^}]*background:#000/.test(css));

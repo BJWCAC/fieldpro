@@ -358,6 +358,35 @@ whether it is in the PDF (**Show in report**), on both Capture and Report.
 - WorkDrive uploads, Save to Phone, AI photo notes, the parts lookup and backups
   use the whole original.
 
+### Marks on report photos (v434)
+
+**Adjust Photo** has two modes, **Crop** and **Draw**. Draw puts arrows, circles
+(any oval) and text on a photo, in red (the default), yellow, white or black, each
+with a contrasting outline so it reads on any background. A mark is selected by
+tapping it, moved by dragging it, and resized or turned by its dots; text is edited
+in the box above the photo. **Undo**, **Delete** and **Remove All Marks** (asks
+first). Every button is at least 44 px. **Cancel** discards changes from both modes.
+
+- Stored as `p.marks`: `[{id,type,x,y,x2,y2,text,color,size}]`, positions in
+  fractions 0–1 of the **original**, so a later crop never moves a mark off what it
+  points at. `fpNormalizeMarks()` drops unknown types and empty text. An empty list
+  is a real value (Remove All Marks) and must stick.
+- `fpPhotoView()` draws the marks into the picture it makes. Line width and text
+  size come from the **shown** picture (`PHOTO_MARK_STROKE`, `PHOTO_MARK_FONT`), and
+  text wraps at its right edge. The cache key includes the marks and the copy type. A
+  photo with marks and no frame never takes the return-the-original shortcut
+  (`fpPhotoNeedsView()`).
+- Carry `marks` wherever `frame` goes (`fpPhotoMarksField()`, every copy that lists
+  `phoneSource`, `HISTORY_PHOTO_CHOICE_KEYS`). A marks change marks the PDF out of date
+  the same way a crop does.
+- **Customer copy:** drawn text passes through `customerSafeText()` at render time
+  (`fpVisibleMarks()`); a text mark with nothing left is left off. The stored text never
+  changes. `fpPdfPhotos(photos, include, copyLabel)` and the Report tab
+  (`fpPhotoImgHtml(p, alt, {customer})`) pass the copy type in. Any new caller must too.
+  Run `node tests/customer-copy-redaction.js` with any change here.
+- AI photo notes, WorkDrive, Save to Phone and the parts lookup still use the whole
+  original without marks.
+
 ### Report links in the Zoho note (v433)
 
 - The deal note opens with `REPORT PDF: <link>` and `PICTURES AND FILES: <link>`, right

@@ -249,7 +249,7 @@ async function buildReportUploadPdf(opts){
   var key=reportPdfContentKey(src);
   if(A._uploadPdf&&A._uploadPdf.key===key&&!opts.fresh)return A._uploadPdf.payload;
   var limit=opts.limit||REPORT_PDF_B64_LIMIT;
-  var photos=await fpPdfPhotos(src,A.inclPhotos);
+  var photos=await fpPdfPhotos(src,A.inclPhotos,reportCopyLabel());
   var steps=[null].concat(REPORT_PDF_SHRINK_STEPS),payload=null,lastLen=0;
   for(var i=0;i<steps.length;i++){
     if(i>0&&!photos.length)break;
