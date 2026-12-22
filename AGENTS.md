@@ -5,7 +5,7 @@
 CapStone is a **static, dependency-free web app** plus optional Netlify serverless functions. There is no `package.json`, no build step, and no `node_modules` — Node.js (for `node --check`) and Python 3 are pre-installed, so the update script intentionally does nothing meaningful.
 
 ### Architecture
-- Frontend entry point: `FieldPro.html` (root). It loads `src/styles.css`, `src/accounts-map.js`, `src/app.js` (~425 KB, the bulk of the app), `src/results-setup.js` (Results tab screens 2–3), `src/photo-framing.js` (report photo framing: Adjust Photo / Show in report), `src/notes.js` (Notes tab), `src/backup.js` (Backup & Restore) and `src/tab-order.js` (Settings → Tab Order) via **relative** paths, so it must be served from the repository root, not a subdirectory.
+- Frontend entry point: `FieldPro.html` (root). It loads `src/styles.css`, `src/accounts-map.js`, `src/app.js` (~425 KB, the bulk of the app), `src/results-setup.js` (Results tab screens 2–3), `src/photo-framing.js` (report photo framing: Adjust Photo / Show in report), `src/report-links.js` (Zoho note links, the upload PDF that shrinks to fit), `src/notes.js` (Notes tab), `src/backup.js` (Backup & Restore) and `src/tab-order.js` (Settings → Tab Order) via **relative** paths, so it must be served from the repository root, not a subdirectory.
 - Frontend uses CDN for jsPDF + Google Fonts (needs internet).
 - Backend: `netlify/functions/*.js` are Zoho CRM / WorkDrive / AssemblyAI / Plaud proxies. They use only Node built-ins (`https`), so there are still no installable deps.
 
@@ -36,6 +36,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 - `node tests/deal-picker.js` (plain Node script; required for any change to the pick-a-deal screen `inboxdealmodal`)
 - `node tests/day-night-buttons.js` (plain Node script; required for any change to `.bg` / `.bw` surface classes or day/night button styling)
 - `node tests/pdf-layout.js` (plain Node script; required for any change to `buildPDF()` pagination or first-page layout)
+- `node tests/report-links.js` (plain Node script; required for any change to the Zoho note layout or its links, `wdUrl` / `workdrivePdfUrl` / `workdriveFolderUrl` on History, queued-upload links, note link updates after Pending Sync, `find_note`, or the shared upload PDF and its shrink steps)
 - `node tests/photo-framing.js` (plain Node script; required for any change to report photo framing — `frame` / `hideInReport`, `fpPhotoView()`, `fpPdfPhotos()` and the `buildPDF()` callers, the Adjust Photo editor, or a photo copy that lists `phoneSource`)
 - `node tests/copy-capture-to-deals.js` (plain Node script; required for any change to copy-visit-to-other-deals or History blob refcounting)
 - `node tests/wo-tab.js` (plain Node script; required for any change to WO Host matching, Meeting Status filtering, start-of-day sort, or the meeting field form / Zoho update payload)

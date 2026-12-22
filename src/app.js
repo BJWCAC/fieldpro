@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="432";
+var FP_VERSION="433";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -944,11 +944,11 @@ async function pollCaptureTranscript(){
 function newVideoEntry(o){
   o=o||{};
   var id=o.id||("v"+Date.now()+Math.floor(Math.random()*1e6));
-  return{id:id,vidKey:o.vidKey||("vid:"+id),blob:o.blob||null,mime:o.mime||"video/webm",size:o.size||0,name:o.name||"",source:o.source||"record",time:o.time||new Date().toLocaleTimeString(),audioKey:o.audioKey||null,transcript:o.transcript||"",transcriptJobId:o.transcriptJobId||null,transcriptStatus:o.transcriptStatus||"",syncStatus:o.syncStatus||"not_synced",savedToPhone:!!o.savedToPhone,phoneFileName:o.phoneFileName||""};
+  return{id:id,vidKey:o.vidKey||("vid:"+id),blob:o.blob||null,mime:o.mime||"video/webm",size:o.size||0,name:o.name||"",source:o.source||"record",time:o.time||new Date().toLocaleTimeString(),audioKey:o.audioKey||null,transcript:o.transcript||"",transcriptJobId:o.transcriptJobId||null,transcriptStatus:o.transcriptStatus||"",syncStatus:o.syncStatus||"not_synced",savedToPhone:!!o.savedToPhone,phoneFileName:o.phoneFileName||"",wdUrl:o.wdUrl||""};
 }
 // Metadata stored in localStorage (blob bytes stay in IndexedDB).
 function videoForStorage(v){
-  return{id:v.id,vidKey:v.vidKey,mime:v.mime||"",size:v.size||0,name:v.name||"",source:v.source||"",time:v.time||"",audioKey:v.audioKey||null,transcript:v.transcript||"",transcriptJobId:v.transcriptJobId||null,transcriptStatus:v.transcriptStatus||"",syncStatus:v.syncStatus||"not_synced",savedToPhone:!!v.savedToPhone,phoneFileName:v.phoneFileName||""};
+  return{id:v.id,vidKey:v.vidKey,mime:v.mime||"",size:v.size||0,name:v.name||"",source:v.source||"",time:v.time||"",audioKey:v.audioKey||null,transcript:v.transcript||"",transcriptJobId:v.transcriptJobId||null,transcriptStatus:v.transcriptStatus||"",syncStatus:v.syncStatus||"not_synced",savedToPhone:!!v.savedToPhone,phoneFileName:v.phoneFileName||"",wdUrl:v.wdUrl||""};
 }
 function persistVideoEntry(entry){if(!entry||!entry.blob)return Promise.resolve(false);return fpIdbPutBlob(entry.vidKey,entry.blob,{mime:entry.mime,size:entry.size,kind:"video"});}
 function hydrateVideoEntryBlob(entry){if(!entry)return Promise.resolve(null);if(entry.blob)return Promise.resolve(entry.blob);return fpIdbGetBlob(entry.vidKey).then(function(rec){if(rec&&rec.blob){entry.blob=rec.blob;if(!entry.mime)entry.mime=rec.mime||"video/webm";if(!entry.size)entry.size=rec.size||entry.blob.size||0;return entry.blob;}return null;});}
@@ -1070,7 +1070,8 @@ async function uploadPendingCaptureVideo(item){
   if(rec.blob.size>VIDEO_MAX_BYTES)throw new Error("Video too large for current uploader");
   var b64=await blobToBase64(rec.blob);
   await refreshZohoToken();
-  await uploadToWorkDrive(b64,item.filename||"video.webm",item.mime||"video/webm",item.folderId||WORKDRIVE_FOLDER,UPLOAD_FETCH_MS);
+  var link=await uploadToWorkDrive(b64,item.filename||"video.webm",item.mime||"video/webm",item.folderId||WORKDRIVE_FOLDER,UPLOAD_FETCH_MS);
+  if(link&&item.historyId){var lv={};lv[item.videoId]=link;saveReportLinks(item.historyId,{videos:lv});}
   var v=videoFindById(item.videoId);if(v){v.syncStatus="uploaded";renderVideoCards();}
 }
 // Restore the video list + transcript field when reopening a capture.
@@ -1104,7 +1105,7 @@ function applyTranscriptFromRecord(r){
 }
 // Lightweight photo metadata (everything except the heavy display data URL).
 function fpPhotoMeta(p){
-  return{id:p.id,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};
+  return{id:p.id,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};
 }
 // Photo object for localStorage: drop display when the bytes are safely in
 // IndexedDB, otherwise keep it inline so nothing is ever lost.
@@ -2268,7 +2269,7 @@ function historyRecordMissingPhotoCount(r){
 // not save at all, so losing image bytes beats losing the whole report.
 function stripHistoryPhotoDisplay(photo,force){
   var keep=!force&&fpHasPhotoDisplay(photo.display)&&!(photo.id&&fpIdbIsPersisted(photo.id));
-  return{id:photo.id,display:keep?photo.display:"",idb:(photo.id&&fpIdbIsPersisted(photo.id))?1:0,label:photo.label||"",desc:photo.desc||"",time:photo.time,w:photo.w||0,h:photo.h||0,aiDesc:photo.aiDesc||"",synthesis:photo.synthesis||"",syncStatus:photo.syncStatus||"not_synced",syncMessage:photo.syncMessage||"",savedToPhone:!!photo.savedToPhone,phoneFileName:photo.phoneFileName||"",phoneSource:photo.phoneSource||"",frame:fpPhotoFrameField(photo.frame),hideInReport:!!photo.hideInReport};
+  return{id:photo.id,display:keep?photo.display:"",idb:(photo.id&&fpIdbIsPersisted(photo.id))?1:0,label:photo.label||"",desc:photo.desc||"",time:photo.time,w:photo.w||0,h:photo.h||0,aiDesc:photo.aiDesc||"",synthesis:photo.synthesis||"",syncStatus:photo.syncStatus||"not_synced",syncMessage:photo.syncMessage||"",savedToPhone:!!photo.savedToPhone,phoneFileName:photo.phoneFileName||"",phoneSource:photo.phoneSource||"",wdUrl:photo.wdUrl||"",frame:fpPhotoFrameField(photo.frame),hideInReport:!!photo.hideInReport};
 }
 function clearCaptureDraftStorage(){
   try{localStorage.removeItem("fp_capture_draft");}catch(e){}
@@ -2358,6 +2359,9 @@ function historyValueIsEmpty(v){
 // so a background save from there can describe the same photo with less text.
 var HISTORY_PHOTO_TEXT_KEYS=["desc","label","aiDesc","synthesis"];
 var HISTORY_PHOTO_CHOICE_KEYS=["frame","hideInReport"];
+// A WorkDrive link stays once a file is up: a re-save that does not carry it
+// (an older copy, a View-mode autosave) never drops it.
+var HISTORY_FILE_LINK_KEYS=["wdUrl"];
 function mergeHistoryPhotoData(existing,incoming){
   if(!Array.isArray(incoming))return incoming;
   var byId={};
@@ -2375,6 +2379,7 @@ function mergeHistoryPhotoData(existing,incoming){
     HISTORY_PHOTO_CHOICE_KEYS.forEach(function(k){
       if(!Object.prototype.hasOwnProperty.call(p,k)&&Object.prototype.hasOwnProperty.call(old,k))out[k]=old[k];
     });
+    HISTORY_FILE_LINK_KEYS.forEach(function(k){if(!out[k]&&old[k])out[k]=old[k];});
     return out;
   });
 }
@@ -2391,6 +2396,10 @@ function mergeHistoryRecord(existing,meta,preserveExisting){
   // of blanking it. The counts above stay as they are — the photos themselves
   // match, only their text differs.
   if(out.photoData===meta.photoData)out.photoData=mergeHistoryPhotoData(existing.photoData,meta.photoData);
+  if(out.videos===meta.videos&&Array.isArray(meta.videos)&&Array.isArray(existing.videos)){
+    var oldV={};existing.videos.forEach(function(v){if(v&&v.id)oldV[v.id]=v;});
+    out.videos=meta.videos.map(function(v){var o=v&&oldV[v.id];if(o&&!v.wdUrl&&o.wdUrl)return Object.assign({},v,{wdUrl:o.wdUrl});return v;});
+  }
   return out;
 }
 function saveOrUpdateHistory(meta,opts){
@@ -3257,7 +3266,7 @@ function newProject(){
 }
 function clearCapture(){
   clearCaptureDraft();
-  A.photos=[];A.reportPhotos=[];A.reportTechnician="";A.dealPdfAttached=false;A.dealPdfAttachments={};A.dealPdfStale=false;A.photoViewStale=false;A.lastSaveResult=null;A.lastSaveIssue=null;A.location=null;A.report="";A.sel=null;A.wo=null;A.woForm=null;if(typeof hideWoRecord==="function")hideWoRecord();A.videoBlob=null;A.videoChunks=[];A.videoId=null;A.videoMime="";A.videoSize=0;A.videoName="";A.audioBlob=null;A.audioChunks=[];A.audioId=null;A.audioMime="";A.audioSize=0;A.transcriptJobId=null;A.transcriptStatus="";stopCaptureTranscriptPolling();A.videos=[];A._recEntry=null;stopVideoTranscriptPolling();A.workdrivePdfUrl=null;A.currentHistoryId=null;A.zohoNoteId=null;
+  A.photos=[];A.reportPhotos=[];A.reportTechnician="";A.dealPdfAttached=false;A.dealPdfAttachments={};A.dealPdfStale=false;A.photoViewStale=false;A.pdfMissingReason="";A._uploadPdf=null;A.workdriveFolderFallback=false;A.lastSaveResult=null;A.lastSaveIssue=null;A.location=null;A.report="";A.sel=null;A.wo=null;A.woForm=null;if(typeof hideWoRecord==="function")hideWoRecord();A.videoBlob=null;A.videoChunks=[];A.videoId=null;A.videoMime="";A.videoSize=0;A.videoName="";A.audioBlob=null;A.audioChunks=[];A.audioId=null;A.audioMime="";A.audioSize=0;A.transcriptJobId=null;A.transcriptStatus="";stopCaptureTranscriptPolling();A.videos=[];A._recEntry=null;stopVideoTranscriptPolling();A.workdrivePdfUrl=null;A.currentHistoryId=null;A.zohoNoteId=null;
   var pc=el("photo-cards");if(pc)pc.innerHTML="";
   if(el("tx"))el("tx").value="";if(el("tx2"))el("tx2").value="";
   SEC_IDS.forEach(function(id){var e=el(id);if(e)e.value="";});
@@ -8720,15 +8729,13 @@ async function uploadPendingReportNote(item){
 // exists, else Capture's. fpPdfPhotos() (src/photo-framing.js) turns them into
 // the pictures that print — every buildPDF() caller goes through it.
 function reportPdfPhotoSource(){return A.reportPhotos&&A.reportPhotos.length>0?A.reportPhotos:(A.photos||[]);}
+// The Pending Sync copy is the same file buildReportUploadPdf() made for
+// WorkDrive and the Deal, and it remembers which report it belongs to.
 async function buildReportPdfPayload(){
   if(!A.report)return null;
-  var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
-  var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
-  var b64=(doc.output("datauristring").split(",")[1]||"").trim();
-  // Queued uploads reuse the stable per-copy name so a retry replaces the file
-  // for this copy instead of adding another duplicate.
-  var fname=A.sel?workdrivePdfFileName():reportPdfFileName("",new Date(),reportCopyLabel());
-  return b64?{b64:b64,filename:fname,dealId:A.sel&&A.sel.id,folderId:null}:null;
+  var pay=await buildReportUploadPdf();
+  if(!pay||!pay.fits)return null;
+  return{b64:pay.b64,filename:pay.filename,dealId:pay.dealId,historyId:pay.historyId||A.currentHistoryId||null,folderId:null};
 }
 function enqueuePendingUpload(item){
   item.id=item.id||("pu"+Date.now()+Math.random());
@@ -8766,11 +8773,15 @@ function dropSupersededReportPdf(type,dealId,filename){dropQueuedReportPdfs(queu
 function enqueueReportPdfUpload(type,payload,error){
   if(!payload||!payload.b64)return;
   var older=queuedReportPdfIds(type,payload.dealId,payload.filename);
-  var q=enqueuePendingUpload({type:type,dealId:payload.dealId,folderId:payload.folderId||null,filename:payload.filename,fileB64:payload.b64,mimeType:"application/pdf",assetLabel:type==="deal_pdf"?"Deal PDF attachment":"WorkDrive report PDF",error:error||""});
+  var q=enqueuePendingUpload({type:type,dealId:payload.dealId,historyId:payload.historyId||null,folderId:payload.folderId||null,filename:payload.filename,fileB64:payload.b64,mimeType:"application/pdf",assetLabel:type==="deal_pdf"?"Deal PDF attachment":"WorkDrive report PDF",error:error||""});
   return Promise.resolve(q).then(function(){dropQueuedReportPdfs(older);});
 }
-async function uploadPendingDealPdf(item){await refreshZohoToken();var r=await zohoProxyFetch({action:"upload_deal_attachment",deal_id:item.dealId,filename:item.filename,file_b64:item.fileB64,mime_type:item.mimeType||"application/pdf"},90000);if(!r.ok){var txt=await r.text();throw new Error("Deal PDF "+r.status+": "+txt.substring(0,120));}}
-async function uploadPendingWorkDrivePdf(item){await refreshZohoToken();var folderId=item.folderId||WORKDRIVE_FOLDER;var link=await uploadToWorkDrive(item.fileB64,item.filename,item.mimeType||"application/pdf",folderId,90000);if(link)A.workdrivePdfUrl=link;}
+async function uploadPendingDealPdf(item){await refreshZohoToken();var r=await zohoProxyFetch({action:"upload_deal_attachment",deal_id:item.dealId,filename:item.filename,file_b64:item.fileB64,mime_type:item.mimeType||"application/pdf"},90000);if(!r.ok){var txt=await r.text();throw new Error("Deal PDF "+r.status+": "+txt.substring(0,120));}
+  if(item.historyId){updateHistoryRecordById(item.historyId,{dealPdfAttached:true,pdfSaved:true,pdfMissingReason:""});if(item.historyId===A.currentHistoryId){A.dealPdfAttached=true;A.pdfMissingReason="";}}}
+// The link goes to the report this PDF came from, not whatever is open now.
+async function uploadPendingWorkDrivePdf(item){await refreshZohoToken();var folderId=item.folderId||WORKDRIVE_FOLDER;var link=await uploadToWorkDrive(item.fileB64,item.filename,item.mimeType||"application/pdf",folderId,90000);if(!link)return;
+  if(item.historyId)saveReportLinks(item.historyId,{pdfUrl:link,pdfMissingReason:""});
+  else if(A.sel&&item.dealId===A.sel.id&&item.filename===workdrivePdfFileName())A.workdrivePdfUrl=link;}
 function getPendingUploads(){try{return JSON.parse(localStorage.getItem("fp_pending_uploads")||"[]");}catch(e){return[];}}
 function savePendingUploads(items){try{localStorage.setItem("fp_pending_uploads",JSON.stringify(items));}catch(e){showToast("Could not save pending sync item",5000);}renderPendingUploads();if(typeof renderHistory==="function")renderHistory();compactPendingUploads();if(items&&items.length)schedulePendingUploadRetry("queue_saved",5000);}
 // Which large binary field a pending-upload item carries (offloaded to IndexedDB).
@@ -8929,7 +8940,8 @@ async function uploadPendingCapturePhoto(item){
   var b64=await compressPhoto(item.imageData,1200,0.8);
   if(!b64)throw new Error("Could not compress pending photo");
   await refreshZohoToken();
-  await uploadToWorkDrive(b64,item.filename||"photo.jpg","image/jpeg",item.folderId||WORKDRIVE_FOLDER);
+  var link=await uploadToWorkDrive(b64,item.filename||"photo.jpg","image/jpeg",item.folderId||WORKDRIVE_FOLDER);
+  if(link&&item.historyId){var lp={};lp[item.photoId]=link;saveReportLinks(item.historyId,{photos:lp});}
   [A.photos,A.reportPhotos].forEach(function(arr){
     if(!arr)return;
     var p=arr.find(function(x){return x.id===item.photoId;});
@@ -8971,6 +8983,7 @@ async function uploadPendingItem(item){
   if(item.type==="deal_asset_note")return uploadPendingDealAssetNote(item);
   if(item.type==="picklist_request")return uploadPendingPicklistRequest(item);
   if(item.type==="meeting_update")return uploadPendingMeetingUpdate(item);
+  if(item.type==="note_links")return refreshZohoNoteLinks(item.historyId);
   throw new Error("Unknown pending upload type");
 }
 async function retryPendingUploads(opts){
@@ -9012,6 +9025,8 @@ async function retryPendingUploads(opts){
     finally{A.pendingRetrying=false;fpRetryLockRelease("uploads");}
   }
   if(summary.doneKeys.length)fpIdbDeletePhotos(summary.doneKeys);
+  // One note update per report whose files finished, after the whole run.
+  try{await refreshNoteLinksForReports(reportsTouchedByOutcomes(outcomes));}catch(le){console.log("note links",le);}
   if(typeof renderAssetPicklistRequestPanel==="function")renderAssetPicklistRequestPanel();
   if(summary.attention)showToast(summary.attention+" sync item(s) need attention — their photo/file is no longer on this phone. See Settings → Pending Sync.",7000);
   else if(!opts.auto||summary.done)showToast(summary.remaining?summary.remaining+" sync item(s) still pending":"All pending sync items complete",5000);
@@ -10022,7 +10037,8 @@ async function retryCapturePhotoUpload(photoId){
     var b64=await compressPhoto(p.display,1200,0.8);
     if(!b64)throw new Error("Could not compress photo");
     var fname=workdrivePhotoFileName(p,idx);
-    await uploadToWorkDrive(b64,fname,"image/jpeg",dealFolder);
+    var rlink=await uploadToWorkDrive(b64,fname,"image/jpeg",dealFolder);
+    if(rlink){var rl={};rl[p.id]=rlink;saveReportLinks(A.currentHistoryId,{photos:rl,folderUrl:A.workdriveFolderUrl||null,folderFallback:!!A.workdriveFolderFallback});}
     setPhotoSyncStatus(p,"uploaded","");
     showToast("Photo synced",2500);
   }catch(e){setPhotoSyncStatus(p,"failed",e.message);enqueueCapturePhotoUpload(p,idx,dealFolder,e.message);showToast("Photo retry failed: "+e.message,5000);}
@@ -10422,7 +10438,7 @@ function markReportCopyChanged(){
   // A different copy name means a different PDF/WorkDrive/attachment filename,
   // so the previous copy stays in place and this one uploads fresh.
   A.dealPdfStale=true;
-  A.workdrivePdfUrl=null;
+  markReportPdfOutOfDate();
 }
 // A copy change only needs the full report re-render when it crosses the
 // customer/internal line, so typing a name does not rebuild the photo grid on
@@ -11851,7 +11867,7 @@ function restorePartsFromRecord(r){
 // GENERATE
 async function generate(){
   if(!requireReportCopyName())return;
-  A.workdrivePdfUrl=null;A.lastSaveResult=null;A.lastSaveIssue=null;
+  markReportPdfOutOfDate();A.lastSaveResult=null;A.lastSaveIssue=null;
   var btn=el("gen-btn"),regen=el("regen-btn");
   if(btn){btn.disabled=true;btn.textContent="Generating...";}
   if(regen)regen.disabled=true;
@@ -11884,7 +11900,7 @@ async function generate(){
     // Fresh report text — the Deal PDF for this copy name must be replaced
     // instead of leaving the previously attached copy in place.
     A.dealPdfStale=true;
-    var savedPhotos=photoSrc.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});
+    var savedPhotos=photoSrc.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});
     await addAiPhotoNotes(savedPhotos,{});
     // Capture keeps its own objects for the same photos, so hand the notes back
     // the way Update Photos does. Otherwise the next background History save,
@@ -11906,7 +11922,7 @@ async function generate(){
         if(btn)btn.textContent="Saving report to Zoho...";
         try{
           await saveNoteToZoho({fromGenerate:true});
-          showToast("Report saved to Zoho — Deal note, PDF attachment, and WorkDrive links",6000);
+          showToast("Report saved to Zoho — "+reportSaveOutcomeText(),reportPdfReachedZoho()?6000:9000);
           updateCaptureModeStatus();
         }catch(se){
           A.lastSaveIssue="Auto-save failed: "+se.message+". Use Retry Report Save after checking connection.";
@@ -11961,11 +11977,20 @@ function renderReportSaveConfirmation(){
   box.style.display="block";
   box.innerHTML="<div class='stitle' style='margin-bottom:8px;color:#166534'>Report Saved to Zoho</div>"+
     reportChecklistItem(!!r.note,"Deal note",r.note?"Created or updated on the selected Deal.":"Not confirmed.")+
-    reportChecklistItem(!!r.dealPdf,"Report PDF attached to Deal",r.dealPdf?"PDF attachment confirmed or already attached.":"Not confirmed; use Retry File Sync.")+
-    reportChecklistItem(!!r.workdrive,"WorkDrive files/links",r.workdrive?"PDF/photos/video uploaded or WorkDrive PDF link saved.":"No WorkDrive upload confirmed; use Retry File Sync.")+
+    reportChecklistItem(!!r.pdf,"Report PDF",r.pdf?((r.dealPdf?"Attached to the Deal":"Not attached to the Deal")+(r.pdfUrl?"; link at the top of the note.":"; no WorkDrive link yet.")):(reportPdfMissingText().charAt(0).toUpperCase()+reportPdfMissingText().slice(1)+". The note says so. Use Retry File Sync."))+
+    reportChecklistItem(!!r.workdrive,"WorkDrive pictures and files",r.workdrive?"Uploaded; the folder link is at the top of the note.":"No WorkDrive upload confirmed; use Retry File Sync.")+
     reportChecklistItem(true,"History updated","This report can be reopened from History.")+
     reportChecklistItem(true,"Asset update notes",r.assets?r.assets+" asset update"+(r.assets!==1?"s":"")+" saved this visit.":"No asset updates saved this visit.")+
-    (r.warning?"<div class='rsc-note'><strong>Warning:</strong> "+esc(r.warning)+"</div>":"");
+    (r.warning?"<div class='rsc-note'><strong>Warning:</strong> "+esc(r.warning)+"</div>":"")+
+    reportLinkButtonsHtml(A.workdrivePdfUrl,A.workdriveFolderUrl);
+}
+// Open PDF / Open Pictures — each shown only when there is a link.
+function reportLinkButtonsHtml(pdfUrl,folderUrl){
+  if(!pdfUrl&&!folderUrl)return "";
+  var b="";
+  if(pdfUrl)b+="<button type='button' class='bb bsm' onclick=\"openReportLink('"+esc(pdfUrl)+"')\">Open PDF</button>";
+  if(folderUrl)b+="<button type='button' class='"+surfaceNeutralClass(true)+" bsm' onclick=\"openReportLink('"+esc(folderUrl)+"')\">Open Pictures</button>";
+  return "<div class='h-acts report-link-btns' style='margin-top:8px'>"+b+"</div>";
 }
 function renderReportRetryActions(){
   var box=el("report-retry-actions"),msg=el("report-retry-message");if(!box)return;
@@ -12042,35 +12067,18 @@ function workdriveFolderUrl(){
   }catch(e){}
   return WORKDRIVE_FOLDER_URL;
 }
+// Links first (src/report-links.js): REPORT PDF and PICTURES AND FILES right under
+// the heading, then the report, then one line per picture numbered as in the PDF.
 function buildZohoNote(){
-  var lines=["CapStone FIELD SERVICE REPORT","=============================="];
-  var marker=zohoReportMarker();if(marker)lines.push(marker);
-  if(reportCopyLabel())lines.push("Report Copy: "+reportCopyLabel());
-  if(A.sel){lines.push("Account: "+(A.sel.Account_Name||""));lines.push("Deal: "+(A.sel.Deal_Name||""));lines.push("Stage: "+(A.sel.Stage||""));if(A.sel.Closing_Date)lines.push("Date: "+A.sel.Closing_Date);}
-  lines.push("Technician: "+technicianDisplayName());
-  lines.push("Report Date: "+new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"}));
-  if(A.location){if(A.location.address)lines.push("Site: "+A.location.address);lines.push("GPS: "+A.location.lat.toFixed(6)+", "+A.location.lng.toFixed(6));}
-  lines.push("");lines.push(A.report);lines.push("");
-  lines.push("--------------------");
-  if(A.workdrivePdfUrl){
-    lines.push("REPORT PDF (WorkDrive):");
-    lines.push(A.workdrivePdfUrl);
-    lines.push("");
-  }
-  if(A.dealPdfAttached){
-    lines.push("REPORT PDF:");
-    lines.push("Attached directly to this Zoho Deal.");
-    lines.push("");
-  }
-  if(A.workdriveUploadCount>0){
-    var folderLabel=A.sel?((A.sel.Account_Name||"Account")+" — "+(A.sel.Deal_Name||"Deal")):"CapStone";
-    lines.push("FIELD FILES (WorkDrive — "+folderLabel+"):");
-    lines.push(A.workdriveFolderUrl||workdriveFolderUrl());
-    lines.push(A.workdriveUploadCount+" file(s) in this visit folder (photos, video, and PDF when uploaded).");
-    lines.push("");
-  }
-  lines.push("Generated by CapStone — Calibrations & Controls");
-  return lines.join("\n");
+  var head=["CapStone FIELD SERVICE REPORT","=============================="];
+  var marker=zohoReportMarker();if(marker)head.push(marker);
+  var info=[];
+  if(reportCopyLabel())info.push("Report Copy: "+reportCopyLabel());
+  if(A.sel){info.push("Account: "+(A.sel.Account_Name||""));info.push("Deal: "+(A.sel.Deal_Name||""));info.push("Stage: "+(A.sel.Stage||""));if(A.sel.Closing_Date)info.push("Date: "+A.sel.Closing_Date);}
+  info.push("Technician: "+technicianDisplayName());
+  info.push("Report Date: "+new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"}));
+  if(A.location){if(A.location.address)info.push("Site: "+A.location.address);info.push("GPS: "+A.location.lat.toFixed(6)+", "+A.location.lng.toFixed(6));}
+  return composeZohoNote(head,info,A.report,currentNoteLinkState(),"Generated by CapStone — Calibrations & Controls");
 }
 function buildReportExportText(){
   var customerSafe=reportCopyIsCustomer();
@@ -12120,7 +12128,7 @@ async function saveNote(){
   if(A.savingToZoho){showToast("Save already in progress",3000);return;}
   try{
     await saveNoteToZoho({});
-    showToast("Report saved to Zoho",4000);
+    showToast("Report saved to Zoho — "+reportSaveOutcomeText(),reportPdfReachedZoho()?4000:9000);
     updateCaptureModeStatus();
   }catch(e){
     A.lastSaveIssue="Save failed: "+e.message+". Use Retry Report Save after checking connection.";
@@ -12147,10 +12155,10 @@ async function retryReportUploads(){
     await uploadReportPdfToWorkDrive();
     await uploadReportPdfToDealAttachment();
     var savedNoteId=await zohoSave();
-    updateCurrentHistory({pdfSaved:true,zohoSaved:true,dealPdfStale:!!A.dealPdfStale,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),zohoNoteId:savedNoteId||A.zohoNoteId||null});
-    A.lastSaveResult={note:true,dealPdf:!!A.dealPdfAttached,workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:A.asset&&ast().savedItems?ast().savedItems.length:0,warning:""};
+    updateCurrentHistory(reportSaveHistoryFields(savedNoteId));
+    A.lastSaveResult={note:true,pdf:reportPdfReachedZoho(),pdfUrl:A.workdrivePdfUrl||null,folderUrl:A.workdriveFolderUrl||null,dealPdf:!!(A.dealPdfAttached&&!A.dealPdfStale),workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:A.asset&&ast().savedItems?ast().savedItems.length:0,warning:""};
     renderReportSaveConfirmation();renderReportRetryActions();
-    showUploadStatus("Retry complete: file sync items checked and Zoho note refreshed.",false);
+    showUploadStatus("Retry complete: "+reportSaveOutcomeText(),!reportPdfReachedZoho());
     showToast("Retry file sync complete",4000);
     updateCaptureModeStatus();
   }catch(e){
@@ -12159,6 +12167,27 @@ async function retryReportUploads(){
     showUploadStatus(A.lastSaveIssue,true);
     showToast("Retry uploads failed",6000);
   }
+}
+// Did a PDF of this report reach Zoho or WorkDrive?
+function reportPdfReachedZoho(){return!!(A.workdrivePdfUrl||(A.dealPdfAttached&&!A.dealPdfStale));}
+function reportPdfMissingText(){
+  var st=currentNoteLinkState();
+  if(st.pdfQueued)return "the report PDF is not uploaded yet — it is waiting in Pending Sync";
+  return "the report PDF is missing"+(A.pdfMissingReason?" — "+A.pdfMissingReason:"");
+}
+// One sentence for every place that says what a save did. Never says a PDF was
+// attached or linked when it was not.
+function reportSaveOutcomeText(){
+  var parts=["Deal note saved"];
+  if(A.dealPdfAttached&&!A.dealPdfStale)parts.push("report PDF attached to the Deal");
+  if(A.workdrivePdfUrl)parts.push("PDF link in the note");
+  if(!reportPdfReachedZoho())parts.push("but "+reportPdfMissingText());
+  if((A.workdriveUploadCount||0)>0)parts.push("files in WorkDrive");
+  return parts.join(", ")+".";
+}
+function reportSaveHistoryFields(noteId){
+  return{pdfSaved:reportPdfReachedZoho(),zohoSaved:true,dealPdfStale:!!A.dealPdfStale,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),zohoNoteId:noteId||A.zohoNoteId||null,
+    workdrivePdfUrl:A.workdrivePdfUrl||null,workdriveFolderUrl:A.workdriveFolderUrl||null,workdriveFolderFallback:!!A.workdriveFolderFallback,pdfMissingReason:reportPdfReachedZoho()?"":(A.pdfMissingReason||""),inclPhotos:A.inclPhotos!==false,noteLinksStale:false};
 }
 async function saveNoteToZoho(opts){
   opts=opts||{};
@@ -12200,7 +12229,7 @@ async function saveNoteToZoho(opts){
     try{
       await refreshZohoToken();
       var attached=await uploadReportPdfToDealAttachment();
-      if(!attached&&!A.dealPdfAttached)uploadWarnings.push("Deal attachment: PDF too large or skipped");
+      if(!attached&&!A.dealPdfAttached)uploadWarnings.push("Deal attachment: "+(A.pdfMissingReason||"PDF not attached"));
     }catch(attErr){
       uploadWarnings.push("Deal attachment: "+(attErr&&attErr.message?attErr.message:String(attErr)));
       try{var dealPdfPayload=await buildReportPdfPayload();enqueueReportPdfUpload("deal_pdf",dealPdfPayload,attErr&&attErr.message?attErr.message:String(attErr));}catch(qe){console.log("Queue deal PDF:",qe);}
@@ -12212,15 +12241,19 @@ async function saveNoteToZoho(opts){
     var savedNoteId=await zohoSave();
     setStatus("Saved");
     if(btn){btn.style.background="var(--green)";btn.style.color="#001a18";}
-    var uploadWarning=uploadWarnings.join("; ");
-    showUploadStatus(uploadWarning?"Saved to Zoho. Some upload steps need retry: "+uploadWarning:"Saved successfully: Deal note updated, report PDF attached to Deal, and WorkDrive files/links saved.",!!uploadWarning);
-    if(A.workdriveUploadCount>0){
+    var uploadWarning="";
+    if(!reportPdfReachedZoho()&&uploadWarnings.join(" ").indexOf("PDF")<0)uploadWarnings.push(reportPdfMissingText());
+    uploadWarning=uploadWarnings.join("; ");
+    showUploadStatus(uploadWarning?"Saved to Zoho: "+reportSaveOutcomeText()+" Needs retry: "+uploadWarning:"Saved to Zoho: "+reportSaveOutcomeText(),!!uploadWarning);
+    if(!reportPdfReachedZoho()){
+      var rePdf=el("rpt-err");if(rePdf){rePdf.textContent="Note saved, but "+reportPdfMissingText()+". The note says so; use Retry File Sync.";rePdf.style.display="block";}
+    }else if(A.workdriveUploadCount>0){
       var reOk=el("rpt-err");if(reOk){reOk.style.display="none";}
     }else if(A.reportPhotos&&A.reportPhotos.length>0){
       var reWarn=el("rpt-err");if(reWarn){reWarn.textContent="Note saved, but no files confirmed in WorkDrive. Open the deal folder in WorkDrive.";reWarn.style.display="block";}
     }
-    updateCurrentHistory({pdfSaved:true,zohoSaved:true,dealPdfStale:!!A.dealPdfStale,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),zohoNoteId:savedNoteId||A.zohoNoteId||null});
-    A.lastSaveResult={note:true,dealPdf:!!A.dealPdfAttached,workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:A.asset&&ast().savedItems?ast().savedItems.length:0,warning:uploadWarning};
+    updateCurrentHistory(reportSaveHistoryFields(savedNoteId));
+    A.lastSaveResult={note:true,pdf:reportPdfReachedZoho(),pdfUrl:A.workdrivePdfUrl||null,folderUrl:A.workdriveFolderUrl||null,dealPdf:!!(A.dealPdfAttached&&!A.dealPdfStale),workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:A.asset&&ast().savedItems?ast().savedItems.length:0,warning:uploadWarning};
     A.lastSaveIssue=uploadWarning?("Some save/upload steps need retry: "+uploadWarning):null;
     renderReportSaveChecklist();
     renderReportSaveConfirmation();
@@ -12337,6 +12370,7 @@ async function uploadToWorkDriveAll(){
     await refreshZohoToken();
     var dealFolder=await resolveDealFolder();
     A.workdriveUploadCount=0;
+    var photoLinks={},videoLinks={};
     var total=A.reportPhotos.length;
     if(total>0)showToast("Uploading "+total+" photos to WorkDrive...",5000);
     for(var i=0;i<A.reportPhotos.length;i++){
@@ -12349,7 +12383,8 @@ async function uploadToWorkDriveAll(){
         var fname=workdrivePhotoFileName(p,i);
         showUploadStatus("Uploading photo "+(i+1)+" of "+total+"...",false);
         showToast("Uploading photo "+(i+1)+" of "+total+"...",4000);
-        await uploadToWorkDrive(b64,fname,"image/jpeg",dealFolder);
+        var plink=await uploadToWorkDrive(b64,fname,"image/jpeg",dealFolder);
+        if(plink)photoLinks[p.id]=plink;
         setPhotoSyncStatus(p,"uploaded","");
         ok++;A.workdriveUploadCount=ok;showToast("Photo "+(i+1)+" uploaded OK",5000);
       }catch(e){fail++;setPhotoSyncStatus(p,"failed",e.message);enqueueCapturePhotoUpload(p,i,dealFolder,e.message);showToast("Photo "+(i+1)+" error: "+e.message,7000);}
@@ -12363,10 +12398,12 @@ async function uploadToWorkDriveAll(){
         vEntry.syncStatus="uploading";renderVideoCards();
         showUploadStatus("Uploading video "+(vi+1)+" of "+A.videos.length+"...",false);
         var vb64=await blobToBase64(vblob);
-        await uploadToWorkDrive(vb64,videoFileName(vEntry,vi),vEntry.mime||"video/webm",dealFolder,UPLOAD_FETCH_MS);
+        var vlink=await uploadToWorkDrive(vb64,videoFileName(vEntry,vi),vEntry.mime||"video/webm",dealFolder,UPLOAD_FETCH_MS);
+        if(vlink)videoLinks[vEntry.id]=vlink;
         vEntry.syncStatus="uploaded";ok++;A.workdriveUploadCount=ok;renderVideoCards();showToast("Video "+(vi+1)+" uploaded OK",4000);
       }catch(e){vEntry.syncStatus="failed";fail++;enqueueCaptureVideoUpload(vEntry,dealFolder,e.message);showToast("Video "+(vi+1)+" error: "+e.message,6000);}
     }
+    saveReportLinks(A.currentHistoryId,{photos:photoLinks,videos:videoLinks,folderUrl:A.workdriveFolderUrl||null,folderFallback:!!A.workdriveFolderFallback});
     var summary=ok+" file"+(ok!==1?"s":"")+" uploaded";
     if(fail)summary+=", "+fail+" problem"+(fail!==1?"s":"");
     if(skipped)summary+=", "+skipped+" skipped";
@@ -12394,25 +12431,27 @@ async function uploadReportPdfToWorkDrive(){
   if(A.workdrivePdfUrl)return A.workdrivePdfUrl;
   try{
     var dealFolder=await resolveDealFolder();
-    var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
-    var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
-    var dataUri=doc.output("datauristring");
-    var b64=(dataUri.split(",")[1]||"").trim();
-    if(!b64)throw new Error("Could not build PDF");
-    if(b64.length>5500000){
-      showToast("PDF too large to upload from phone — use Download PDF; photos are in WorkDrive",9000);
+    // One file for WorkDrive, the Deal attachment and Pending Sync, shrunk to fit.
+    var pdfPay=await buildReportUploadPdf();
+    if(!pdfPay)throw new Error("Could not build PDF");
+    if(!pdfPay.fits){
+      saveReportLinks(A.currentHistoryId,{pdfMissingReason:pdfPay.reason});
+      showToast("Report PDF not uploaded: "+pdfPay.reason+". Use Download PDF and attach it by hand.",10000);
       return null;
     }
-    var fname=workdrivePdfFileName();
+    var b64=pdfPay.b64;
+    var fname=pdfPay.filename;
     var link=await uploadToWorkDrive(b64,fname,"application/pdf",dealFolder,90000);
     if(link){
-      A.workdrivePdfUrl=link;
+      saveReportLinks(A.currentHistoryId,{pdfUrl:link,pdfMissingReason:""});
       dropSupersededReportPdf("workdrive_pdf",A.sel&&A.sel.id,fname);
       A.workdriveUploadCount=(A.workdriveUploadCount||0)+1;
-      showToast("Report PDF uploaded to WorkDrive",5000);
+      showToast("Report PDF uploaded to WorkDrive"+(pdfPay.step?" (pictures reduced to fit)":""),5000);
       return link;
     }
+    saveReportLinks(A.currentHistoryId,{pdfMissingReason:"WorkDrive did not return a link for the PDF"});
   }catch(e){
+    A.pdfMissingReason="the WorkDrive upload failed ("+(e&&e.message||e)+")";
     console.log("uploadReportPdfToWorkDrive:",e);
     try{var wdPdfPayload=await buildReportPdfPayload();if(typeof dealFolder!=="undefined")wdPdfPayload.folderId=dealFolder;enqueueReportPdfUpload("workdrive_pdf",wdPdfPayload,e&&e.message?e.message:String(e));}catch(qe){console.log("Queue WorkDrive PDF:",qe);}
     showToast("PDF upload failed: "+e.message,8000);
@@ -12441,15 +12480,14 @@ async function uploadReportPdfToDealAttachment(){
   var attachedBefore=Object.prototype.hasOwnProperty.call(attachMap,attachName);
   // Same copy name and unchanged report text: the Deal already holds this PDF.
   if(attachedBefore&&!A.dealPdfStale){A.dealPdfAttached=true;return true;}
-  var pdfPhotos=await fpPdfPhotos(reportPdfPhotoSource(),A.inclPhotos);
-  var doc=buildPDF(A.report,A.sel,pdfPhotos,A.location,currentTechnicianName(),reportCopyLabel());
-  var dataUri=doc.output("datauristring");
-  var b64=(dataUri.split(",")[1]||"").trim();
-  if(!b64)throw new Error("Could not build PDF attachment");
-  if(b64.length>5500000){
-    showToast("PDF too large for direct deal attachment — WorkDrive link remains in note",9000);
+  var pdfPay=await buildReportUploadPdf();
+  if(!pdfPay)throw new Error("Could not build PDF attachment");
+  if(!pdfPay.fits){
+    A.pdfMissingReason=pdfPay.reason;
+    showToast("Report PDF not attached to the Deal: "+pdfPay.reason+(A.workdrivePdfUrl?" — the WorkDrive link is in the note":""),9000);
     return false;
   }
+  var b64=pdfPay.b64;
   // Remove the copy this one supersedes so the Deal keeps one current PDF per
   // copy name instead of stacking copies of the original report.
   var priorId=attachedBefore?attachMap[attachName]:"";
@@ -12520,8 +12558,10 @@ function cloneHistoryRecordForDeal(source,deal,opts){
   opts=opts||{};
   if(!source||!deal||!deal.id)return null;
   var now=opts.now||new Date().toISOString();
-  var photos=Array.isArray(source.photoData)?source.photoData.map(function(p){return Object.assign({},p);}):[];
-  var videos=Array.isArray(source.videos)?source.videos.map(function(v){return Object.assign({},v);}):[];
+  // Files uploaded under the first deal belong to the first deal: the copy
+  // starts with no WorkDrive links.
+  var photos=Array.isArray(source.photoData)?source.photoData.map(function(p){var c=Object.assign({},p);delete c.wdUrl;return c;}):[];
+  var videos=Array.isArray(source.videos)?source.videos.map(function(v){var c=Object.assign({},v);delete c.wdUrl;return c;}):[];
   var sections=source.sections?Object.assign({},source.sections):{};
   var parts=Array.isArray(source.parts)?source.parts.map(function(p){return Object.assign({},p);}):[];
   return{
@@ -12557,6 +12597,10 @@ function cloneHistoryRecordForDeal(source,deal,opts){
     zohoSaved:false,
     pdfSaved:false,
     workdrivePdfUrl:null,
+    workdriveFolderUrl:null,
+    workdriveFolderFallback:false,
+    pdfMissingReason:"",
+    noteLinksStale:false,
     captureInProgress:!source.report,
     copiedFromId:source.id||null,
     archived:false
@@ -13597,7 +13641,9 @@ function historyStatusHtml(r){
   if(r.captureInProgress||(!r.report&&r.photos>0))chips.push(historyChip("Capture Saved Locally",true));
   else if(r.report)chips.push(historyChip("Report Ready",true));
   chips.push(historyChip(r.zohoSaved?"Zoho Saved":"Zoho Pending",!!r.zohoSaved));
-  chips.push(historyChip(r.dealPdfAttached||r.pdfSaved?"PDF Attached":"PDF Pending",!!(r.dealPdfAttached||r.pdfSaved)));
+  var pdfIn=!!(r.workdrivePdfUrl||(r.dealPdfAttached&&!r.dealPdfStale));
+  chips.push(historyChip(pdfIn?"PDF in Zoho":(r.zohoSaved?"PDF Missing":"PDF Pending"),pdfIn));
+  if(r.noteLinksStale)chips.push(historyChip("Note Links Need Re-save",false));
   var pending=historyPendingCountForRecord(r);
   if(pending)chips.push(historyChip(pending+" Pending Sync",false));
   var missing=historyRecordMissingPhotoCount(r);
@@ -13621,13 +13667,13 @@ function renderHistory(){
       var copied=historyCopiedFromLabel(r);
       return "<div class='hist-card'><div class='h-acct'>"+esc(r.account)+"</div><div class='h-meta'>"+ds+(r.stage?" — "+esc(r.stage):"")+" — "+r.photos+" photo"+(r.photos!==1?"s":"")+(r.hasVideo?" + video":"")+(r.location?"<br>"+esc(r.location.substring(0,60)):"")+
       "</div>"+(r.deal?"<div style='font-size:12px;color:var(--sub);margin-bottom:6px'>"+esc(r.deal)+"</div>":"")+(copied?"<div style='font-size:11px;color:var(--dim);margin-bottom:6px'>"+esc(copied)+"</div>":"")+historyStatusHtml(r)+
-      "<div class='h-action-group'><div class='h-action-label'>Continue</div><div class='h-acts'><button class='bs bsm' onclick='continueHist("+i+")'>Open + Continue</button><button class='bp bsm' onclick='viewHist("+i+")'>View</button></div><div class='h-action-label'>Share / Export</div><div class='h-acts'><button class='bpu bsm' onclick='shareHist("+i+")'>Share</button><button class='"+surfaceNeutralClass()+" bsm' onclick='dlHistPDF("+i+")'>PDF</button></div><div class='h-action-label'>Manage</div><div class='h-acts'><button class='"+surfaceNeutralClass()+" bsm' onclick='copyHistToDeals("+i+")'>Copy to Deals</button><button class='"+surfaceNeutralClass()+" bsm' onclick='archiveHist("+i+")'>Archive</button></div></div></div>";
+      "<div class='h-action-group'><div class='h-action-label'>Continue</div><div class='h-acts'><button class='bs bsm' onclick='continueHist("+i+")'>Open + Continue</button><button class='bp bsm' onclick='viewHist("+i+")'>View</button></div><div class='h-action-label'>Share / Export</div><div class='h-acts'><button class='bpu bsm' onclick='shareHist("+i+")'>Share</button><button class='"+surfaceNeutralClass()+" bsm' onclick='dlHistPDF("+i+")'>PDF</button></div>"+reportLinkButtonsHtml(r.workdrivePdfUrl,r.workdriveFolderUrl)+"<div class='h-action-label'>Manage</div><div class='h-acts'><button class='"+surfaceNeutralClass()+" bsm' onclick='copyHistToDeals("+i+")'>Copy to Deals</button><button class='"+surfaceNeutralClass()+" bsm' onclick='archiveHist("+i+")'>Archive</button></div></div></div>";
     }).join("");
     if(archived.length){
       html+="<div style='font-family:Barlow Condensed,sans-serif;font-size:11px;font-weight:700;color:var(--dim);letter-spacing:.1em;text-transform:uppercase;margin:16px 0 8px;padding-top:12px;border-top:1px solid var(--bdr)'>Archived ("+archived.length+")</div>";
       html+=archived.map(function(r){var i=hist.indexOf(r);var d=new Date(r.date);var ds=d.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})+" — "+d.toLocaleTimeString();
         return "<div class='hist-card' style='opacity:.7;border-style:dashed'><div class='h-acct'>"+esc(r.account)+"</div><div class='h-meta'>"+ds+" — "+r.photos+" photo"+(r.photos!==1?"s":"")+(r.hasVideo?" + video":"")+"</div>"+historyStatusHtml(r)+
-        "<div class='h-action-group'><div class='h-action-label'>Review</div><div class='h-acts'><button class='bp bsm' onclick='viewHist("+i+")'>View</button><button class='"+surfaceNeutralClass()+" bsm' onclick='dlHistPDF("+i+")'>PDF</button></div><div class='h-action-label'>Manage</div><div class='h-acts'><button class='bs bsm' onclick='unarchiveHist("+i+")'>Restore</button><button class='bd bsm' onclick='permDeleteHist("+i+")'>Delete</button></div></div></div>";
+        "<div class='h-action-group'><div class='h-action-label'>Review</div><div class='h-acts'><button class='bp bsm' onclick='viewHist("+i+")'>View</button><button class='"+surfaceNeutralClass()+" bsm' onclick='dlHistPDF("+i+")'>PDF</button></div>"+reportLinkButtonsHtml(r.workdrivePdfUrl,r.workdriveFolderUrl)+"<div class='h-action-label'>Manage</div><div class='h-acts'><button class='bs bsm' onclick='unarchiveHist("+i+")'>Restore</button><button class='bd bsm' onclick='permDeleteHist("+i+")'>Delete</button></div></div></div>";
       }).join("");
     }
   }
@@ -13641,7 +13687,7 @@ function warnRestoredPhotosMissing(photos,expected){
   if(missing>0)showToast(missing+" photo"+(missing!==1?"s":"")+" from this report "+(missing!==1?"are":"is")+" no longer stored on this device — descriptions and AI notes are still here.",8000);
   return missing;
 }
-async function viewHist(i){var h=getHistory();var r=h[i];if(!r)return;A.currentHistoryId=r.id;restorePartsFromRecord(r);A.zohoNoteId=r.zohoNoteId||null;A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;applyReportCopyFromRecord(r);A.report=r.report;A.reportPhotos=await fpHydratePhotoData(r.photoData||[]);warnRestoredPhotosMissing(A.reportPhotos,(r.photoData||[]).length);fpIdbPutPhotos(A.reportPhotos);await hydrateCaptureVideoFromRecord(r);A.lastSaveResult=(r.zohoSaved&&!r.dealPdfStale)?{note:true,dealPdf:!!(r.dealPdfAttached||r.pdfSaved),workdrive:!!r.pdfSaved,assets:0,warning:""}:null;setReportTechnician(r.technician||"");A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();renderReport();updateCaptureModeStatus();go("report");}
+async function viewHist(i){var h=getHistory();var r=h[i];if(!r)return;A.currentHistoryId=r.id;restorePartsFromRecord(r);A.zohoNoteId=r.zohoNoteId||null;A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;A.workdrivePdfUrl=r.workdrivePdfUrl||null;A.workdriveFolderUrl=r.workdriveFolderUrl||null;A.workdriveFolderFallback=!!r.workdriveFolderFallback;A.pdfMissingReason=r.pdfMissingReason||"";A._uploadPdf=null;applyReportCopyFromRecord(r);A.report=r.report;A.reportPhotos=await fpHydratePhotoData(r.photoData||[]);warnRestoredPhotosMissing(A.reportPhotos,(r.photoData||[]).length);fpIdbPutPhotos(A.reportPhotos);await hydrateCaptureVideoFromRecord(r);A.lastSaveResult=(r.zohoSaved&&!r.dealPdfStale)?{note:true,dealPdf:!!(r.dealPdfAttached||r.pdfSaved),workdrive:!!r.pdfSaved,assets:0,warning:""}:null;setReportTechnician(r.technician||"");A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();renderReport();updateCaptureModeStatus();go("report");}
 function captureHistorySavedLabel(r){
   if(!r)return"";
   var t=r.localSavedAt||r.date;
@@ -13656,11 +13702,11 @@ async function loadHistoryRecordIntoCapture(r){
   if(!r)return false;
   var pd=await fpHydratePhotoData(r.photoData||[]);
   warnRestoredPhotosMissing(pd,(r.photoData||[]).length);
-  A.reportPhotos=pd;A.photos=pd.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc,time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});
+  A.reportPhotos=pd;A.photos=pd.map(function(p){return{id:p.id,display:p.display,label:p.label||"",desc:p.desc,time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||"",synthesis:p.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});
   fpIdbPutPhotos(pd);
   A.report=r.report||"";
   setReportTechnician(r.technician||"");
-  A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;applyReportCopyFromRecord(r);A.currentHistoryId=r.id;A.zohoNoteId=r.zohoNoteId||null;A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();
+  A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;A.workdrivePdfUrl=r.workdrivePdfUrl||null;A.workdriveFolderUrl=r.workdriveFolderUrl||null;A.workdriveFolderFallback=!!r.workdriveFolderFallback;A.pdfMissingReason=r.pdfMissingReason||"";A._uploadPdf=null;applyReportCopyFromRecord(r);A.currentHistoryId=r.id;A.zohoNoteId=r.zohoNoteId||null;A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();
   if(r.sections)SEC_IDS.forEach(function(id){var e=el(id);if(e)e.value=r.sections[id]||"";});
   restorePartsFromRecord(r);
   var ta=el("tx");if(ta)ta.value=r.voiceNotes||"";if(el("tx2"))el("tx2").value=r.voiceNotes||"";
@@ -13668,6 +13714,12 @@ async function loadHistoryRecordIntoCapture(r){
   renderPhotoCards();checkGen();
   badge("tb-photos",A.photos.length||"");
   return true;
+}
+function updateHistoryRecordById(id,fields){
+  if(!id)return false;
+  var h=getHistory();
+  for(var i=0;i<h.length;i++){if(h[i]&&h[i].id===id){h[i]=Object.assign({},h[i],fields);var pr=persistHistoryRecords(h,i);if(pr&&pr.saved)renderHistory();return!!(pr&&pr.saved);}}
+  return false;
 }
 function historyRecordById(id){
   if(!id)return null;
@@ -13738,14 +13790,14 @@ async function updateReportPhotos(){
     (A.reportPhotos||[]).forEach(function(p){if(p&&p.id)prev[p.id]=p;});
     var savedPhotos=A.photos.map(function(p){
       var old=prev[p.id]||{};
-      return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||old.aiDesc||"",synthesis:p.synthesis||old.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};
+      return{id:p.id,display:p.display,label:p.label||"",desc:p.desc||"",time:p.time,w:p.w||0,h:p.h||0,aiDesc:p.aiDesc||old.aiDesc||"",synthesis:p.synthesis||old.synthesis||"",syncStatus:p.syncStatus||"not_synced",syncMessage:p.syncMessage||"",savedToPhone:!!p.savedToPhone,phoneFileName:p.phoneFileName||"",phoneSource:p.phoneSource||"",wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};
     });
     var added=await addAiPhotoNotes(savedPhotos,{onlyMissing:true});
     A.reportPhotos=savedPhotos;
     A.photos=savedPhotos.map(function(p){return Object.assign({},p);});
     // Different photos means the copy already attached to the Deal is out of
     // date, so the next save replaces it instead of leaving the old PDF.
-    A.dealPdfStale=true;A.workdrivePdfUrl=null;A.lastSaveResult=null;A.lastSaveIssue=null;
+    A.dealPdfStale=true;markReportPdfOutOfDate();A.lastSaveResult=null;A.lastSaveIssue=null;
     await fpIdbPutPhotos(savedPhotos);
     var photoFields={photos:savedPhotos.length,photoData:savedPhotos.map(fpPhotoForStorage),captureInProgress:false,localSavedAt:new Date().toISOString()};
     if(historyRecordById(A.currentHistoryId))updateCurrentHistory(photoFields);
@@ -13758,7 +13810,7 @@ async function updateReportPhotos(){
       if(A.autoSaveZoho){
         try{
           await saveNoteToZoho({});
-          showToast("Updated photos saved to Zoho — WorkDrive files and the Deal PDF now match this report",6000);
+          showToast(reportPdfReachedZoho()?"Updated photos saved to Zoho — WorkDrive files and the Deal PDF now match this report":"Updated photos saved to Zoho, but "+reportPdfMissingText(),reportPdfReachedZoho()?6000:9000);
         }catch(se){
           A.lastSaveIssue="Photo update saved locally, but the Zoho save failed: "+se.message+". Use Retry Report Save.";
           renderReportRetryActions();
@@ -13867,7 +13919,7 @@ function updateStorageInfo(){var e=el("storage-info");if(!e)return;var h=getHist
 function renderCorrections(){var e=el("corrections-list");if(!e)return;}
 async function exportHistory(){var h=getHistory();if(!h.length){alert("No history");return;}var hydrated=[];for(var i=0;i<h.length;i++){var r=h[i];if(Array.isArray(r.photoData)&&r.photoData.length){var pd=await fpHydratePhotoData(r.photoData);r=Object.assign({},r,{photoData:pd});}hydrated.push(r);}var data=JSON.stringify({app:"CapStone",exported:new Date().toISOString(),version:1,history:hydrated},null,2);var blob=new Blob([data],{type:"application/json"});var url=URL.createObjectURL(blob);var a=document.createElement("a");a.href=url;a.download="capstone-history-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);}
 function importHistory(input){var file=input.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(e){try{var data=JSON.parse(e.target.result);if(!data.history||!Array.isArray(data.history)){alert("Invalid file");return;}var existing=getHistory();var existingIds=new Set(existing.map(function(r){return r.id;}));var toAdd=data.history.filter(function(r){return!existingIds.has(r.id);});var merged=toAdd.concat(existing).sort(function(a,b){return new Date(b.date)-new Date(a.date);});var toPut=[];toAdd.forEach(function(r){if(Array.isArray(r.photoData))r.photoData.forEach(function(p){if(fpHasPhotoDisplay(p.display))toPut.push(p);});});fpIdbPutPhotos(toPut).then(function(){var out=merged.map(function(r){if(Array.isArray(r.photoData))return Object.assign({},r,{photoData:r.photoData.map(fpPhotoForStorage)});return r;});try{localStorage.setItem("fp_history",JSON.stringify(out));}catch(err){try{localStorage.setItem("fp_history",JSON.stringify(merged));}catch(e2){}}renderHistory();updateStorageInfo();alert("Imported "+toAdd.length+" reports.");});}catch(err){alert("Could not read file");}};reader.readAsText(file);input.value="";}
-function clearOldPhotos(){if(!requireCap("destructive"))return;if(!confirm("Remove photos and videos from reports older than 7 days?"))return;var h=getHistory();var cutoff=Date.now()-(7*24*60*60*1000);var count=0;var delIds=[];h=h.map(function(r){var old=new Date(r.date).getTime()<cutoff;var hasPhotoBytes=r.photoData&&r.photoData.some(function(p){return p.display||p.idb;});var hasVid=!!r.videoId||!!r.audioId||(Array.isArray(r.videos)&&r.videos.length>0);if(old&&(hasPhotoBytes||hasVid)){count++;r=Object.assign({},r);if(hasPhotoBytes)r.photoData=r.photoData.map(function(p){if(p&&p.id)delIds.push(p.id);return{id:p.id,display:"",idb:0,label:p.label||"",desc:p.desc,time:p.time,w:p.w,h:p.h,aiDesc:p.aiDesc,synthesis:p.synthesis,frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});if(r.videoId){delIds.push(r.videoId);r.videoId=null;r.hasVideo=false;r.videoSize=0;}if(r.audioId){delIds.push(r.audioId);r.audioId=null;r.audioSize=0;}if(Array.isArray(r.videos)&&r.videos.length){r.videos.forEach(function(v){if(v){if(v.vidKey)delIds.push(v.vidKey);if(v.audioKey)delIds.push(v.audioKey);}});r.videos=[];r.hasVideo=false;}}return r;});localStorage.setItem("fp_history",JSON.stringify(h));deleteUnreferencedHistoryBlobs(delIds,h);renderHistory();updateStorageInfo();alert("Removed photos/videos from "+count+" older reports.");}
+function clearOldPhotos(){if(!requireCap("destructive"))return;if(!confirm("Remove photos and videos from reports older than 7 days?"))return;var h=getHistory();var cutoff=Date.now()-(7*24*60*60*1000);var count=0;var delIds=[];h=h.map(function(r){var old=new Date(r.date).getTime()<cutoff;var hasPhotoBytes=r.photoData&&r.photoData.some(function(p){return p.display||p.idb;});var hasVid=!!r.videoId||!!r.audioId||(Array.isArray(r.videos)&&r.videos.length>0);if(old&&(hasPhotoBytes||hasVid)){count++;r=Object.assign({},r);if(hasPhotoBytes)r.photoData=r.photoData.map(function(p){if(p&&p.id)delIds.push(p.id);return{id:p.id,display:"",idb:0,label:p.label||"",desc:p.desc,time:p.time,w:p.w,h:p.h,aiDesc:p.aiDesc,synthesis:p.synthesis,wdUrl:p.wdUrl||"",frame:fpPhotoFrameField(p.frame),hideInReport:!!p.hideInReport};});if(r.videoId){delIds.push(r.videoId);r.videoId=null;r.hasVideo=false;r.videoSize=0;}if(r.audioId){delIds.push(r.audioId);r.audioId=null;r.audioSize=0;}if(Array.isArray(r.videos)&&r.videos.length){r.videos.forEach(function(v){if(v){if(v.vidKey)delIds.push(v.vidKey);if(v.audioKey)delIds.push(v.audioKey);}});r.videos=[];r.hasVideo=false;}}return r;});localStorage.setItem("fp_history",JSON.stringify(h));deleteUnreferencedHistoryBlobs(delIds,h);renderHistory();updateStorageInfo();alert("Removed photos/videos from "+count+" older reports.");}
 function clearAllHistory(){if(!requireCap("destructive"))return;if(!confirm("Delete ALL history? Cannot be undone."))return;var delIds=[];getHistory().forEach(function(r){delIds=delIds.concat(historyRecordBlobKeys(r));});localStorage.removeItem("fp_history");if(delIds.length)fpIdbDeletePhotos(delIds);renderHistory();updateStorageInfo();}
 
 // SHARE

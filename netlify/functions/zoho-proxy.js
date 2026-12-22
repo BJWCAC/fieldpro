@@ -1,6 +1,6 @@
 const https = require("https");
 const crypto = require("crypto");
-var PROXY_BUILD = "301";
+var PROXY_BUILD = "302";
 
 // Reasons carried over from the last visit (docs/RESULTS_TAB_DESIGN.md, "Reasons
 // from last time"). The weekly Recurring Work check copies the Recurring Work
@@ -1324,7 +1324,9 @@ exports.handler = async function(event) {
           if (!data.marker && !found && data.note_title && note.Note_Title === data.note_title) found = note;
         }
       } catch (ne) {}
-      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, note_id: found && found.id || null }) };
+      // note_content / note_title (read only, build 302) let CapStone update just
+      // the link lines of a note and keep anything typed into it in Zoho.
+      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, note_id: found && found.id || null, note_title: found ? String(found.Note_Title || "") : null, note_content: found ? String(found.Note_Content || "") : null }) };
     }
 
     if (data.action === "update_note") {

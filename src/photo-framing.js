@@ -200,7 +200,7 @@ function fpApplyPhotoChoice(id,changes){
   if(finished){
     // The PDF already made shows the old view. Nothing uploads on its own; the
     // next Save Report to Zoho replaces it through the usual path.
-    A.dealPdfStale=true;A.workdrivePdfUrl=null;A.lastSaveResult=null;A.photoViewStale=true;
+    A.dealPdfStale=true;if(typeof markReportPdfOutOfDate==="function")markReportPdfOutOfDate();else A.workdrivePdfUrl=null;A.lastSaveResult=null;A.photoViewStale=true;
   }
   fpSaveHistoryPhotoChoice(id,fields,finished);
   if(typeof saveCaptureDraftNow==="function")saveCaptureDraftNow();
