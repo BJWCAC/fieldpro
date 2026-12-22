@@ -5,9 +5,9 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 **Maintain this file on every meaningful change** — feature PR, bug fix, doc update, field-test finding, or user decision to defer/decline work. Bump the `Last updated` line and add a short entry under the right section. Do not rely on chat history alone.
 
 ```text
-Last updated: 2026-12-21
-Current live version: v431
-Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=431
+Last updated: 2026-12-22
+Current live version: v432
+Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=432
 ```
 
 ---
@@ -36,6 +36,7 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
+| v432 | — | **Choose what part of each photo the report shows.** Capture cards and the live camera view now show the whole picture (no more cut-off middles). Every photo card on Capture and Report has **Adjust Photo** — drag a box to select and move it, with a live preview — and a **Show in report** switch. The Report tab and every PDF use the same picture, made by one function; a switched-off photo stays listed, dimmed, "Not in the PDF", and takes no number. The original photo is never changed; WorkDrive, Save to Phone, AI notes, parts lookup and backups keep using it. Changing a finished report's photos marks the PDF to be replaced on the next Save Report to Zoho, and a newer PDF replaces any copy still in Pending Sync. Brad's ask (2026-12-22). Test: `tests/photo-framing.js` |
 | v431 | — | **Still not doing it saves.** v429 stored the confirmation in Fulfillment Notes, which is on no Zoho layout, so Zoho reported success and dropped it. It now goes in the new **Confirmed This Visit** field on the deal's asset table, and the asset list is read through Zoho API v8, which returns it (v3 if v8 is refused). Nothing was lost: the read-back caught it and the asset stayed in To do. Proxy build 301 |
 | v430 | — | **Picking a deal finds new jobs, above the keyboard.** (1) The saved deal list never updated by itself, so a phone could show no match for a job made after its last **Refresh from Zoho**. The pick-a-deal screen now refreshes a list older than 1 hour in the background, shows when the list was updated, and offers **Refresh from Zoho** when nothing matches. (2) A phone too full to save the list keeps the fresh one instead of going back to the old one. (3) The screen opens at the top with matching deals right under the search box; Account, Stage and sort moved under **Filter and sort**. Used by Results, Assets, Inbox, Notes and Copy to Other Deals. Test: `tests/deal-picker.js` |
 | v429 | — | **Reasons from last time stay in To do.** A `Fullfillment_Details` reason copied from the Recurring Work list no longer counts the asset as done. The row shows `Last time: <reason>` or `Added last job`, still opens for calibration, and has **Still not doing it** to confirm the reason for this visit. Proxy build 300 (`get_deal_assets` marks `Last_Reason`; new `confirm_deal_row_reason`). Test: `tests/results-last-time.js` |
