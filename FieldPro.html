@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=435"/>
+<link rel="stylesheet" href="src/styles.css?v=436"/>
 
 </head>
 <body autocomplete="off">
@@ -395,6 +395,7 @@
   </div>
   <button class="bp-lg" id="local-save-btn" onclick="saveCaptureWorkLocally()" style="display:none;margin-bottom:8px">Save Locally to History</button>
   <button class="bg-lg" id="copy-deals-btn" onclick="openCopyCaptureDealPicker()" style="display:none;margin-bottom:8px">Copy to Other Deals</button>
+  <div id="cap-equip-line" class="cap-equip-line" style="display:none"></div>
   <button class="bs-lg" id="gen-btn" onclick="generate()" style="display:none;margin-bottom:8px">Generate AI Report</button>
   <div id="photos-only-box" style="display:none;margin-bottom:20px">
     <div style="font-size:11px;color:var(--dim);line-height:1.5;margin-bottom:6px">Only the photos changed? This report already has text. Update Photos replaces its photo gallery with the photos above and leaves every word of the report as written — no new AI report, no retyping.</div>
@@ -679,6 +680,7 @@
       </ol>
     </div>
     <div id="report-save-checklist" class="report-save-checklist"></div>
+    <div id="rpt-regen" class="err-box" style="display:none;margin-bottom:8px"></div>
     <div class="g2" style="margin-bottom:8px">
       <button id="save-btn" class="bp" onclick="saveNote()">Save Report to Zoho</button>
       <button class="bpu" onclick="openShare()">Share</button>
@@ -1280,14 +1282,14 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=435"></script>
-<script src="src/app.js?v=435"></script>
-<script src="src/photo-framing.js?v=435"></script>
-<script src="src/report-links.js?v=435"></script>
-<script src="src/results-setup.js?v=435"></script>
-<script src="src/notes.js?v=435"></script>
-<script src="src/backup.js?v=435"></script>
-<script src="src/tab-order.js?v=435"></script>
+<script src="src/accounts-map.js?v=436"></script>
+<script src="src/app.js?v=436"></script>
+<script src="src/photo-framing.js?v=436"></script>
+<script src="src/report-links.js?v=436"></script>
+<script src="src/results-setup.js?v=436"></script>
+<script src="src/notes.js?v=436"></script>
+<script src="src/backup.js?v=436"></script>
+<script src="src/tab-order.js?v=436"></script>
 
 </body>
 </html>

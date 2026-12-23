@@ -60,7 +60,7 @@ var RL=require(path.join(root,"src","report-links.js"));
   check("Report ID still in the note for find_note",note.indexOf("CapStone Report ID: r1")>=0);
   check("each link is the last thing on its line",lines.filter(function(l){return /https:\/\//.test(l);}).every(function(l){return /https:\/\/\S+$/.test(l);}));
   var app5=sliceFn(app,"buildZohoNote");
-  check("buildZohoNote uses the shared layout with the marker first",app5.indexOf("composeZohoNote(head,info,A.report,currentNoteLinkState()")>0&&app5.indexOf("var marker=zohoReportMarker();if(marker)head.push(marker);")>0);
+  check("buildZohoNote uses the shared layout with the marker first",app5.indexOf("composeZohoNote(head,info,A.report,currentNoteLinkState()")>0&&app5.indexOf("var marker=zohoReportMarker();if(marker){head.push(marker);head.push(noteLastUpdatedLine(new Date()));}")>0);
   check("old link blocks at the bottom are gone",app.indexOf("FIELD FILES (WorkDrive")<0&&app.indexOf("REPORT PDF (WorkDrive):")<0);
 
   // ---- A missing PDF is stated ----
@@ -276,7 +276,7 @@ var RL=require(path.join(root,"src","report-links.js"));
 
   // ---- The PDF goes out of date only when it really is ----
   check("photo choices mark the PDF out of date",pfSrc.indexOf("markReportPdfOutOfDate()")>0);
-  check("copy name change and Update Photos mark it out of date",sliceFn(app,"markReportCopyChanged").indexOf("markReportPdfOutOfDate()")>0&&sliceFn(app,"updateReportPhotos").indexOf("markReportPdfOutOfDate()")>0);
+  check("copy name change and Update Photos mark it out of date",sliceFn(app,"markReportCopyChanged").indexOf("markReportPdfOutOfDate(true)")>0&&sliceFn(app,"updateReportPhotos").indexOf("markReportPdfOutOfDate()")>0);
   var octx2={A:{currentHistoryId:"r1",workdrivePdfUrl:"https://old",_uploadPdf:{}},store:{h:[{id:"r1",workdrivePdfUrl:"https://old"}]}};
   octx2.getHistory=function(){return JSON.parse(JSON.stringify(octx2.store.h));};octx2.persistHistoryRecords=function(h){octx2.store.h=h;return{saved:true};};
   vm.createContext(octx2);vm.runInContext(rlSrc,octx2);octx2.markReportPdfOutOfDate();

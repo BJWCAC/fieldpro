@@ -387,6 +387,31 @@ first). Every button is at least 44 px. **Cancel** discards changes from both mo
 - AI photo notes, WorkDrive, Save to Phone and the parts lookup still use the whole
   original without marks.
 
+### A report only uses its own deal (v436)
+
+- Every customer asset saved to a deal records `dealId` / `dealIds` / `dealName` (`savedAssetSnapshot()`,
+  `compactSavedVisitRecord()`). Account-only saves and Internal Assets record no deal.
+- Equipment in a report request, the parts lookup, and every asset count comes from
+  `reportSavedAssets()` (saved assets whose deal is `A.sel.id`) plus the Assets form only when
+  `assetFormBelongsToReport()` (customer Assets, deal mode, the form's recorded deal is this deal).
+  No deal selected, no equipment. Never read `savedItems` directly for a report.
+- Changing deals never clears Assets Saved This Visit; each line names its deal.
+- Capture shows `Equipment in this report: …` above Generate (`updateCaptureEquipmentLine()`).
+- A copied record with report text carries `reportNeedsRegen: {account, deal}` (the first deal, even
+  through a copy of a copy). Older copies are caught by `staleCopiedReportMark()`: same text as the
+  original still on the phone, different deal. Saving to Zoho (`saveNoteToZoho`, `zohoSave`, Retry
+  uploads) is refused until Generate clears it.
+- One Zoho note per copy name. The Report ID line names the copy
+  (`CapStone Report ID: <id> (<copy>)`, from `reportNoteMarker()`) so `find_note` tells them apart
+  without a proxy change, and `noteMatchesCopy()` checks the `Report Copy:` line. Note ids live in
+  `zohoNoteIds` (copy → id) on the History record; per-copy PDF links in `workdrivePdfUrls`.
+  A pre-v436 record's single `zohoNoteId` waits in `zohoLegacyNoteId` until a save reads which copy
+  that note is; unreadable means a new note and the old one left alone.
+- `Last updated: M/D/YYYY h:mm AM` sits directly under the Report ID, then the two link lines.
+  Queued link updates (`refreshZohoNoteLinks`) update every note the report has, each with its own
+  copy's PDF.
+- Run `node tests/report-right-deal.js` with any change here.
+
 ### Adjust Photo on every tab with pictures (v435)
 
 One editor (`fpOpenFrameEditor(id, source)`) for Capture, Report, Notes, Assets and
@@ -698,6 +723,7 @@ node tests/results-setup.js
 node tests/results-inprogress.js
 node tests/pending-sync.js
 node tests/proxy-key.js
+node tests/report-right-deal.js
 git diff --check
 ```
 
