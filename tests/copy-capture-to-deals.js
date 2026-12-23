@@ -21,6 +21,7 @@ function sliceFn(name,nextName){
 }
 eval(sliceFn("newHistoryId","cloneHistoryRecordForDeal"));
 eval(sliceFn("cloneHistoryRecordForDeal","historyRecordActiveBlobKeys"));
+eval(sliceFn("copiedReportOrigin","staleCopiedReportMark"));
 eval(sliceFn("historyRecordActiveBlobKeys","historyRecordsActiveBlobKeySet"));
 eval(sliceFn("historyRecordsActiveBlobKeySet","unreferencedHistoryBlobKeys"));
 eval(sliceFn("unreferencedHistoryBlobKeys","deleteUnreferencedHistoryBlobs"));

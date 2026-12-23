@@ -121,7 +121,8 @@ function replaceNoteLinkLines(content,s){
   if(d<0)d=lines.length;
   // Trailing blank line before the footer stays.
   var e=d;while(e>c+1&&lines[e-1]==="")e--;
-  var others=lines.slice(0,a).concat(noteTopLinkLines(s),lines.slice(b+1,c));
+  var before=lines.slice(0,a).map(function(l){return /^Last updated: /.test(l)?noteLastUpdatedLine(s&&s.now||new Date()):l;});
+  var others=before.concat(noteTopLinkLines(s),lines.slice(b+1,c));
   var picLines=notePictureLines(s);
   var tail=lines.slice(e);
   var out=others.concat(picLines,tail);
@@ -132,23 +133,26 @@ function replaceNoteLinkLines(content,s){
   return res;
 }
 // The link state of a saved report, for a report that is not open.
-function noteLinkStateFromRecord(r,queue){
+// copyLabel: whose note this is (v436). Each copy's note links that copy's PDF.
+function noteLinkStateFromRecord(r,queue,copyLabel){
   r=r||{};queue=queue||[];
   var qp={},qv={},pdfQueued=false;
+  var mine=!copyLabel||!r.copyLabel||sameReportCopy(copyLabel,r.copyLabel);
   queue.forEach(function(it){
     if(!it||it.historyId!==r.id)return;
     if(it.type==="capture_photo")qp[it.photoId]=1;
     if(it.type==="capture_video")qv[it.videoId]=1;
-    if(it.type==="workdrive_pdf")pdfQueued=true;
+    if(it.type==="workdrive_pdf"&&(it.copyLabel?(!copyLabel||sameReportCopy(it.copyLabel,copyLabel)):mine))pdfQueued=true;
   });
-  return{pdfUrl:r.workdrivePdfUrl||null,pdfQueued:pdfQueued,pdfMissingReason:r.pdfMissingReason||"",dealPdfAttached:!!(r.dealPdfAttached&&!r.dealPdfStale),
+  var pdfUrl=copyLabel?(copyMapGet(r.workdrivePdfUrls,copyLabel)||(mine?r.workdrivePdfUrl:null)):r.workdrivePdfUrl;
+  return{pdfUrl:pdfUrl||null,pdfQueued:pdfQueued,pdfMissingReason:mine?(r.pdfMissingReason||""):"",dealPdfAttached:!!(mine&&r.dealPdfAttached&&!r.dealPdfStale),
     folderUrl:r.workdriveFolderUrl||null,folderFallback:!!r.workdriveFolderFallback,photos:r.photoData||[],inclPhotos:r.inclPhotos!==false,videos:r.videos||[],queuedPhotoIds:qp,queuedVideoIds:qv};
 }
 // A copied visit starts with no links: files uploaded under the first deal
 // belong to the first deal.
 function stripReportLinks(rec){
   var out=Object.assign({},rec);
-  out.workdrivePdfUrl=null;out.workdriveFolderUrl=null;out.workdriveFolderFallback=false;out.pdfMissingReason="";out.noteLinksStale=false;
+  out.workdrivePdfUrl=null;out.workdrivePdfUrls={};out.workdriveFolderUrl=null;out.workdriveFolderFallback=false;out.pdfMissingReason="";out.noteLinksStale=false;
   if(Array.isArray(out.photoData))out.photoData=out.photoData.map(function(p){var c=Object.assign({},p);delete c.wdUrl;return c;});
   if(Array.isArray(out.videos))out.videos=out.videos.map(function(v){var c=Object.assign({},v);delete c.wdUrl;return c;});
   return out;
@@ -193,7 +197,15 @@ function saveReportLinks(historyId,links){
   for(var i=0;i<h.length;i++){if(h[i]&&h[i].id===historyId){idx=i;break;}}
   if(idx<0)return false;
   var r=Object.assign({},h[idx]);
-  if(has("pdfUrl"))r.workdrivePdfUrl=links.pdfUrl||null;
+  if(has("pdfUrl")){
+    r.workdrivePdfUrl=links.pdfUrl||null;
+    var urls=Object.assign({},r.workdrivePdfUrls||{});
+    var cl=has("copyLabel")?links.copyLabel:(isOpen&&typeof reportCopyLabel==="function"?reportCopyLabel():(r.copyLabel||""));
+    if(links.pdfUrl){if(cl)copyMapSet(urls,cl,links.pdfUrl);}
+    else if(links.allCopies)urls={};
+    else if(cl)copyMapSet(urls,cl,null);
+    r.workdrivePdfUrls=urls;
+  }
   if(has("folderUrl")&&links.folderUrl)r.workdriveFolderUrl=links.folderUrl;
   if(has("folderFallback"))r.workdriveFolderFallback=!!links.folderFallback;
   if(has("pdfMissingReason"))r.pdfMissingReason=links.pdfMissingReason||"";
@@ -205,9 +217,11 @@ function saveReportLinks(historyId,links){
   try{localStorage.setItem("fp_history",JSON.stringify(h));return true;}catch(e){return false;}
 }
 // The PDF this report has is out of date: forget its link until the new one is up.
-function markReportPdfOutOfDate(){
+// onlyThisCopy: a copy-name change leaves the other copies' PDFs alone; a
+// change to the report or its photos makes every copy's PDF out of date.
+function markReportPdfOutOfDate(onlyThisCopy){
   A.workdrivePdfUrl=null;A._uploadPdf=null;
-  if(A.currentHistoryId)saveReportLinks(A.currentHistoryId,{pdfUrl:null});
+  if(A.currentHistoryId)saveReportLinks(A.currentHistoryId,{pdfUrl:null,allCopies:!onlyThisCopy});
 }
 
 // ---- One PDF for WorkDrive, the Deal attachment and Pending Sync -------------
@@ -263,9 +277,60 @@ async function buildReportUploadPdf(opts){
   payload.filename=A.sel&&typeof workdrivePdfFileName==="function"?workdrivePdfFileName():reportPdfFileName("",new Date(),reportCopyLabel());
   payload.dealId=A.sel&&A.sel.id||null;
   payload.historyId=A.currentHistoryId||null;
+  payload.copyLabel=typeof reportCopyLabel==="function"?reportCopyLabel():"";
   payload.folderId=null;
   A._uploadPdf={key:key,payload:payload};
   return payload;
+}
+
+// ---- One note per copy (v436) ------------------------------------------------
+// The Report ID line names the copy, so find_note can tell each copy's note
+// apart: "CapStone Report ID: r123 (Customer Copy)". The note's "Report Copy:"
+// line is checked too whenever the note's text is available.
+function reportCopyKey(label){return String(label||"").trim().replace(/\s+/g," ").toLowerCase();}
+function sameReportCopy(a,b){return reportCopyKey(a)===reportCopyKey(b);}
+function reportNoteMarker(historyId,copyLabel){
+  var c=String(copyLabel||"").replace(/[()]/g,"").replace(/\s+/g," ").trim();
+  return "CapStone Report ID: "+historyId+(c?" ("+c+")":"");
+}
+function copyMapGet(map,label){
+  if(!map||typeof map!=="object")return null;
+  var k=reportCopyKey(label),keys=Object.keys(map);
+  for(var i=0;i<keys.length;i++)if(reportCopyKey(keys[i])===k&&map[keys[i]])return map[keys[i]];
+  return null;
+}
+function copyMapSet(map,label,value){
+  if(!map||!String(label||"").trim())return map;
+  var k=reportCopyKey(label);
+  Object.keys(map).forEach(function(x){if(reportCopyKey(x)===k)delete map[x];});
+  if(value)map[String(label).trim()]=value;
+  return map;
+}
+function noteCopyLabelFromContent(content){
+  var m=/(?:^|\n)Report Copy: ([^\r\n]+)/.exec(String(content||""));
+  return m?m[1].trim():"";
+}
+// No text (an older proxy) or no Report Copy line: the marker already named the copy.
+function noteMatchesCopy(content,label){
+  if(typeof content!=="string")return true;
+  var c=noteCopyLabelFromContent(content);
+  return!c||sameReportCopy(c,label);
+}
+function noteLastUpdatedLine(d){
+  d=d||new Date();
+  return "Last updated: "+d.toLocaleDateString("en-US")+" "+d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});
+}
+// Every note a report has: one per copy, or the single note of a report saved
+// before v436 (its copy is read from the note itself).
+function reportNoteTargets(r){
+  var out=[];
+  if(r&&r.zohoNoteIds&&typeof r.zohoNoteIds==="object"){
+    Object.keys(r.zohoNoteIds).forEach(function(label){if(r.zohoNoteIds[label])out.push({label:label,noteId:r.zohoNoteIds[label],marker:reportNoteMarker(r.id,label)});});
+  }
+  var legacy=r&&(r.zohoNoteIds?r.zohoLegacyNoteId:r.zohoNoteId);
+  if(legacy&&!out.some(function(t){return t.noteId===legacy;}))out.push({label:"",noteId:legacy,marker:"CapStone Report ID: "+r.id});
+  if(!out.length&&r&&r.zohoSaved)out.push({label:r.copyLabel||"",noteId:null,marker:r.copyLabel?reportNoteMarker(r.id,r.copyLabel):"CapStone Report ID: "+r.id});
+  return out;
 }
 
 // ---- Updating a saved note's links after Pending Sync ------------------------
@@ -285,30 +350,41 @@ async function refreshNoteLinksForReports(historyIds){
     }
   }
 }
+// Every note the report has gets its own copy's links (v436).
 async function refreshZohoNoteLinks(historyId){
   var r=typeof historyRecordById==="function"?historyRecordById(historyId):null;
-  if(!r||!r.dealId||!(r.zohoNoteId||r.zohoSaved))return{skipped:"no note"};
+  if(!r||!r.dealId)return{skipped:"no note"};
+  var targets=reportNoteTargets(r);
+  if(!targets.length)return{skipped:"no note"};
   await refreshZohoToken();
-  var res=await zohoProxyFetch({action:"find_note",deal_id:r.dealId,marker:"CapStone Report ID: "+r.id},typeof ZOHO_FETCH_MS!=="undefined"?ZOHO_FETCH_MS:30000);
-  if(!res.ok)throw new Error("find note "+res.status);
-  var d={};try{d=await res.json();}catch(e){}
-  if(!d||!d.note_id)return{skipped:"not found"};
-  if(typeof d.note_content!=="string"){
-    // An older proxy does not return the note's text. Leave the note alone
-    // rather than overwrite what was typed into it in Zoho.
-    markNoteLinksStale(historyId,true);
-    if(typeof showToast==="function")showToast(NOTE_LINKS_RESAVE_MSG,8000);
-    return{skipped:"old proxy"};
+  var queue=getPendingUploads(),updated=0,seen={};
+  for(var i=0;i<targets.length;i++){
+    var t=targets[i];
+    var res=await zohoProxyFetch({action:"find_note",deal_id:r.dealId,marker:t.marker},typeof ZOHO_FETCH_MS!=="undefined"?ZOHO_FETCH_MS:30000);
+    if(!res.ok)throw new Error("find note "+res.status);
+    var d={};try{d=await res.json();}catch(e){}
+    if(!d||!d.note_id||seen[d.note_id])continue;
+    if(t.noteId&&d.note_id!==t.noteId&&t.label)continue;
+    seen[d.note_id]=1;
+    if(typeof d.note_content!=="string"){
+      // An older proxy does not return the note's text. Leave the note alone
+      // rather than overwrite what was typed into it in Zoho.
+      markNoteLinksStale(historyId,true);
+      if(typeof showToast==="function")showToast(NOTE_LINKS_RESAVE_MSG,8000);
+      return{skipped:"old proxy"};
+    }
+    var label=t.label||noteCopyLabelFromContent(d.note_content)||r.copyLabel||"";
+    if(t.label&&!noteMatchesCopy(d.note_content,t.label))continue;
+    var next=replaceNoteLinkLines(d.note_content,noteLinkStateFromRecord(r,queue,label));
+    if(next===null||next===d.note_content)continue;
+    var payload={action:"update_note",deal_id:r.dealId,note_id:d.note_id,note_content:next};
+    if(d.note_title)payload.note_title=d.note_title;
+    var up=await zohoProxyFetch(payload,30000);
+    if(!up.ok){var tx="";try{tx=await up.text();}catch(e){}throw new Error("Zoho note "+up.status+": "+String(tx).substring(0,100));}
+    updated++;
   }
-  var next=replaceNoteLinkLines(d.note_content,noteLinkStateFromRecord(r,getPendingUploads()));
-  if(next===null)return{skipped:"old layout"};
-  if(next===d.note_content){markNoteLinksStale(historyId,false);return{unchanged:true};}
-  var payload={action:"update_note",deal_id:r.dealId,note_id:d.note_id,note_content:next};
-  if(d.note_title)payload.note_title=d.note_title;
-  var up=await zohoProxyFetch(payload,30000);
-  if(!up.ok){var t="";try{t=await up.text();}catch(e){}throw new Error("Zoho note "+up.status+": "+String(t).substring(0,100));}
   markNoteLinksStale(historyId,false);
-  return{updated:true};
+  return updated?{updated:updated}:{unchanged:true};
 }
 function markNoteLinksStale(historyId,stale){
   if(typeof updateHistoryRecordById==="function")updateHistoryRecordById(historyId,{noteLinksStale:!!stale});
@@ -326,5 +402,5 @@ function reportsTouchedByOutcomes(outcomes){
 function openReportLink(url){if(url)try{window.open(url,"_blank","noopener");}catch(e){location.href=url;}}
 
 if(typeof module!=="undefined"&&module.exports){
-  module.exports={reportPhotoNumbering:reportPhotoNumbering,notePhotoName:notePhotoName,noteTopLinkLines:noteTopLinkLines,notePictureLines:notePictureLines,composeZohoNote:composeZohoNote,replaceNoteLinkLines:replaceNoteLinkLines,noteLinkStateFromRecord:noteLinkStateFromRecord,stripReportLinks:stripReportLinks,reportPdfReached:reportPdfReached,reportsTouchedByOutcomes:reportsTouchedByOutcomes,NOTE_PENDING_TEXT:NOTE_PENDING_TEXT,ZOHO_NOTE_MAX_CHARS:ZOHO_NOTE_MAX_CHARS};
+  module.exports={reportCopyKey:reportCopyKey,sameReportCopy:sameReportCopy,reportNoteMarker:reportNoteMarker,copyMapGet:copyMapGet,copyMapSet:copyMapSet,noteCopyLabelFromContent:noteCopyLabelFromContent,noteMatchesCopy:noteMatchesCopy,noteLastUpdatedLine:noteLastUpdatedLine,reportNoteTargets:reportNoteTargets,reportPhotoNumbering:reportPhotoNumbering,notePhotoName:notePhotoName,noteTopLinkLines:noteTopLinkLines,notePictureLines:notePictureLines,composeZohoNote:composeZohoNote,replaceNoteLinkLines:replaceNoteLinkLines,noteLinkStateFromRecord:noteLinkStateFromRecord,stripReportLinks:stripReportLinks,reportPdfReached:reportPdfReached,reportsTouchedByOutcomes:reportsTouchedByOutcomes,NOTE_PENDING_TEXT:NOTE_PENDING_TEXT,ZOHO_NOTE_MAX_CHARS:ZOHO_NOTE_MAX_CHARS};
 }

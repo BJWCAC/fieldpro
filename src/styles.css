@@ -452,3 +452,6 @@ body.pf-open{overflow:hidden}
 .asset-photo-cell{display:flex;flex-direction:column;gap:4px;min-width:0}
 .asset-photo-cell .asset-photo-item{display:block;width:100%;min-height:0}
 .asset-photo-adj{min-height:44px;width:100%;padding:0 4px;font-size:12px;white-space:nowrap}
+
+/* Equipment the report will use, shown above Generate (v436) */
+.cap-equip-line{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 8px;padding:8px 10px;border:1px solid var(--bdr);border-radius:8px}

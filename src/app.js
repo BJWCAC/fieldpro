@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="435";
+var FP_VERSION="436";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -2411,7 +2411,7 @@ function saveOrUpdateHistory(meta,opts){
     var h=getHistory(),idx=-1;
     for(var i=0;i<h.length;i++){if(h[i].id===A.currentHistoryId){idx=i;break;}}
     if(idx>=0){
-      h[idx]=Object.assign(mergeHistoryRecord(h[idx],meta,opts.preserveExisting),{id:A.currentHistoryId,zohoNoteId:A.zohoNoteId||meta.zohoNoteId||h[idx].zohoNoteId||null});
+      h[idx]=Object.assign(mergeHistoryRecord(h[idx],meta,opts.preserveExisting),{id:A.currentHistoryId,zohoNoteId:A.zohoNoteId||meta.zohoNoteId||h[idx].zohoNoteId||null,zohoNoteIds:Object.assign({},h[idx].zohoNoteIds||{},meta.zohoNoteIds||{})});
       var pr=persistHistoryRecords(h,idx);
       if(!pr.saved)return null;
       badge("tb-hist",pr.records.filter(function(r){return!r.archived;}).length||"");
@@ -2439,20 +2439,64 @@ function isStaleZohoNoteError(status,body){
   var t=String(body||"").toLowerCase().trim();
   return status===404||(status===400&&(!t||t.indexOf("invalid_data")>=0||t.indexOf("not found")>=0||t.indexOf("invalid")>=0));
 }
-function zohoReportMarker(){return A.currentHistoryId?("CapStone Report ID: "+A.currentHistoryId):"";}
+function zohoReportMarker(){return A.currentHistoryId?reportNoteMarker(A.currentHistoryId,reportCopyLabel()):"";}
 function zohoNoteTitle(){
   var copy=typeof reportCopyLabel==="function"?reportCopyLabel():"";
   return "CapStone Report — "+A.sel.Account_Name+(copy?" — "+copy:"")+" — "+new Date().toLocaleDateString();
 }
+// Each copy (Internal, Customer, Other) has its own note. A note is this copy's
+// only when its Report ID line names this copy and its Report Copy line agrees.
 async function findExistingZohoNote(){
   if(A.zohoNoteId||!A.sel)return A.zohoNoteId||null;
   var marker=zohoReportMarker();
   if(!marker)return null;
+  var label=reportCopyLabel();
   var r=await zohoProxyFetch({action:"find_note",deal_id:A.sel.id,note_title:zohoNoteTitle(),marker:marker},ZOHO_FETCH_MS);
-  if(!r.ok)return null;
-  var d={};try{d=await r.json();}catch(e){}
-  if(d&&d.note_id){A.zohoNoteId=d.note_id;return A.zohoNoteId;}
+  if(r.ok){
+    var d={};try{d=await r.json();}catch(e){}
+    if(d&&d.note_id&&noteMatchesCopy(d.note_content,label)){setReportCopyNoteId(label,d.note_id);return A.zohoNoteId;}
+  }
+  // A report saved before v436 has one note. Read which copy it is and file it
+  // there; if that cannot be read, leave it alone and this copy gets a new note.
+  if(A.zohoLegacyNoteId){
+    var legacyId=A.zohoLegacyNoteId;A.zohoLegacyNoteId=null;
+    try{
+      var lr=await zohoProxyFetch({action:"find_note",deal_id:A.sel.id,marker:"CapStone Report ID: "+A.currentHistoryId},ZOHO_FETCH_MS);
+      if(lr.ok){
+        var ld={};try{ld=await lr.json();}catch(e){}
+        var which=ld&&ld.note_id===legacyId?noteCopyLabelFromContent(ld.note_content):"";
+        if(which){
+          setReportCopyNoteId(which,legacyId);
+          if(sameReportCopy(which,label)){A.zohoNoteId=legacyId;return legacyId;}
+        }
+      }
+    }catch(le){console.log("legacy note",le);}
+    A.zohoNoteId=reportCopyNoteId();
+  }
   return null;
+}
+// ---- Per-copy note ids on the open report ----
+function applyReportNoteState(r,opts){
+  opts=opts||{};
+  r=r||{};
+  var hasMap=!!(r.zohoNoteIds&&typeof r.zohoNoteIds==="object");
+  A.zohoNoteIds=hasMap?Object.assign({},r.zohoNoteIds):{};
+  A.zohoLegacyNoteId=hasMap||opts.draft?(r.zohoLegacyNoteId||null):(r.zohoNoteId||null);
+  if(opts.draft&&!hasMap&&r.zohoNoteId)A.zohoLegacyNoteId=r.zohoNoteId;
+  var mark=r.reportNeedsRegen||null;
+  if(!mark&&!opts.draft)mark=staleCopiedReportMark(r);
+  // A draft of a copied report made before v436: check its History record.
+  if(!mark&&opts.draft&&r.currentHistoryId&&typeof historyRecordById==="function"){var hr=historyRecordById(r.currentHistoryId);if(hr&&String(hr.report||"").trim()===String(r.report||"").trim())mark=staleCopiedReportMark(hr);}
+  A.reportNeedsRegen=mark||null;
+  var recId=opts.draft?r.currentHistoryId:r.id;
+  if(mark&&!r.reportNeedsRegen&&recId&&typeof updateHistoryRecordById==="function")updateHistoryRecordById(recId,{reportNeedsRegen:mark});
+  A.zohoNoteId=reportCopyNoteId();
+}
+function reportCopyNoteId(){return copyMapGet(A.zohoNoteIds,reportCopyLabel())||null;}
+function setReportCopyNoteId(label,id){
+  if(!A.zohoNoteIds||typeof A.zohoNoteIds!=="object")A.zohoNoteIds={};
+  copyMapSet(A.zohoNoteIds,label,id);
+  if(sameReportCopy(label,reportCopyLabel()))A.zohoNoteId=id||null;
 }
 var toastTimer=null;
 function showToast(msg,ms){
@@ -3094,7 +3138,7 @@ function captureDraftHasWork(){
   return !!(A.sel||A.location||tx||tx2||hasSec||A.photos.length||A.report||vt||(A.videos&&A.videos.length)||(A.parts&&A.parts.length));
 }
 function buildCaptureDraft(){
-  return{version:1,savedAt:new Date().toISOString(),dealId:A.sel&&A.sel.id||null,deal:A.sel||null,location:A.location||null,photos:A.photos.map(fpPhotoForStorage),reportPhotos:(A.reportPhotos||[]).map(fpPhotoForStorage),videos:A.videos.map(videoForStorage),videoTranscript:getVideoTranscriptValue(),report:A.report||"",voiceNotes:getVoiceNotesValue(),sections:captureDraftSections(),parts:partsForStorage(A.parts),partsMeta:A.partsMeta||null,technician:A.reportTechnician||currentTechnicianName(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),currentHistoryId:A.currentHistoryId||null,zohoNoteId:A.zohoNoteId||null,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),workdrivePdfUrl:A.workdrivePdfUrl||null};
+  return{zohoNoteIds:Object.assign({},A.zohoNoteIds||{}),zohoLegacyNoteId:A.zohoLegacyNoteId||null,reportNeedsRegen:A.report?(A.reportNeedsRegen||null):null,version:1,savedAt:new Date().toISOString(),dealId:A.sel&&A.sel.id||null,deal:A.sel||null,location:A.location||null,photos:A.photos.map(fpPhotoForStorage),reportPhotos:(A.reportPhotos||[]).map(fpPhotoForStorage),videos:A.videos.map(videoForStorage),videoTranscript:getVideoTranscriptValue(),report:A.report||"",voiceNotes:getVoiceNotesValue(),sections:captureDraftSections(),parts:partsForStorage(A.parts),partsMeta:A.partsMeta||null,technician:A.reportTechnician||currentTechnicianName(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),currentHistoryId:A.currentHistoryId||null,zohoNoteId:A.zohoNoteId||null,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),workdrivePdfUrl:A.workdrivePdfUrl||null};
 }
 function buildCaptureHistoryMeta(){
   var vn=(el("tx")||{value:""}).value;
@@ -3130,6 +3174,9 @@ function buildCaptureHistoryMeta(){
     dealPdfAttachments:dealPdfAttachmentMap(),
     dealId:A.sel?A.sel.id:null,
     zohoNoteId:A.zohoNoteId||null,
+    zohoNoteIds:Object.assign({},A.zohoNoteIds||{}),
+    zohoLegacyNoteId:A.zohoLegacyNoteId||null,
+    reportNeedsRegen:A.report?(A.reportNeedsRegen||null):null,
     zohoSaved:!!(A.lastSaveResult&&A.lastSaveResult.note),
     captureInProgress:!A.report,
     localSavedAt:new Date().toISOString()
@@ -3192,6 +3239,7 @@ async function restoreCaptureDraft(d){
   if(!d)return;
   A.sel=d.deal||null;A.location=d.location||null;A.photos=await fpHydratePhotoData(d.photos||[]);A.reportPhotos=await fpHydratePhotoData(d.reportPhotos||[]);fpIdbPutPhotos(A.photos.concat(A.reportPhotos));await applyVideosAndTranscript(d);A.report=d.report||"";A.reportTechnician=d.technician||"";A.currentHistoryId=d.currentHistoryId||null;A.zohoNoteId=d.zohoNoteId||null;A.dealPdfAttached=!!d.dealPdfAttached;A.dealPdfAttachments=d.dealPdfAttachments||{};A.workdrivePdfUrl=d.workdrivePdfUrl||null;
   applyReportCopyFromRecord(d);
+  applyReportNoteState(d,{draft:true});
   if(el("tx"))el("tx").value=d.voiceNotes||"";if(el("tx2"))el("tx2").value=d.voiceNotes||"";
   if(d.sections)SEC_IDS.forEach(function(id){var e=el(id);if(e)e.value=d.sections[id]||"";});
   restorePartsFromRecord(d);
@@ -3269,7 +3317,7 @@ function newProject(){
 }
 function clearCapture(){
   clearCaptureDraft();
-  A.photos=[];A.reportPhotos=[];A.reportTechnician="";A.dealPdfAttached=false;A.dealPdfAttachments={};A.dealPdfStale=false;A.photoViewStale=false;A.pdfMissingReason="";A._uploadPdf=null;A.workdriveFolderFallback=false;A.lastSaveResult=null;A.lastSaveIssue=null;A.location=null;A.report="";A.sel=null;A.wo=null;A.woForm=null;if(typeof hideWoRecord==="function")hideWoRecord();A.videoBlob=null;A.videoChunks=[];A.videoId=null;A.videoMime="";A.videoSize=0;A.videoName="";A.audioBlob=null;A.audioChunks=[];A.audioId=null;A.audioMime="";A.audioSize=0;A.transcriptJobId=null;A.transcriptStatus="";stopCaptureTranscriptPolling();A.videos=[];A._recEntry=null;stopVideoTranscriptPolling();A.workdrivePdfUrl=null;A.currentHistoryId=null;A.zohoNoteId=null;
+  A.photos=[];A.reportPhotos=[];A.reportTechnician="";A.zohoNoteIds={};A.zohoLegacyNoteId=null;A.reportNeedsRegen=null;A.dealPdfAttached=false;A.dealPdfAttachments={};A.dealPdfStale=false;A.photoViewStale=false;A.pdfMissingReason="";A._uploadPdf=null;A.workdriveFolderFallback=false;A.lastSaveResult=null;A.lastSaveIssue=null;A.location=null;A.report="";A.sel=null;A.wo=null;A.woForm=null;if(typeof hideWoRecord==="function")hideWoRecord();A.videoBlob=null;A.videoChunks=[];A.videoId=null;A.videoMime="";A.videoSize=0;A.videoName="";A.audioBlob=null;A.audioChunks=[];A.audioId=null;A.audioMime="";A.audioSize=0;A.transcriptJobId=null;A.transcriptStatus="";stopCaptureTranscriptPolling();A.videos=[];A._recEntry=null;stopVideoTranscriptPolling();A.workdrivePdfUrl=null;A.currentHistoryId=null;A.zohoNoteId=null;
   var pc=el("photo-cards");if(pc)pc.innerHTML="";
   if(el("tx"))el("tx").value="";if(el("tx2"))el("tx2").value="";
   SEC_IDS.forEach(function(id){var e=el(id);if(e)e.value="";});
@@ -3409,7 +3457,7 @@ function selectDeal(id,opts){
   var d=A.deals.find(function(x){return x.id===id;});if(!d)return;
   var prevDealId=A.sel&&A.sel.id;
   if(prevDealId&&prevDealId!==id){
-    A.currentHistoryId=null;A.zohoNoteId=null;
+    A.currentHistoryId=null;A.zohoNoteId=null;A.zohoNoteIds={};A.zohoLegacyNoteId=null;A.reportNeedsRegen=null;
     if(typeof captureDraftHasWork==="function"&&captureDraftHasWork()){
       showToast("This visit is now on the new deal. The earlier History record stays on the first deal. Use Copy to Other Deals to file it on several deals at once.",8000);
     }
@@ -6446,7 +6494,7 @@ function restoreAssetDraft(d,mod){
   ast().linkMode=d.linkMode||(mod===ASSET_MOD_INTERNAL?"simple":"deal");
   ast().standaloneAccount=d.standaloneAccount||null;
   ast().currentAssetId=d.currentAssetId||null;
-  ast().activeDealKey=d.activeDealKey||selectedAssetDealKey();
+  ast().activeDealKey=d.activeDealKey||"";
   ast().loadedOriginal=d.loadedOriginal||null;
   ast().replacementMode=!!d.replacementMode;
   ast().lastUploadedPhotoFingerprints=d.lastUploadedPhotoFingerprints||{};
@@ -6755,7 +6803,7 @@ function pickAssetAccount(accountId){
   showToast("Account set: "+acct.name,3000);
 }
 function resetAssetContextForSelectedDeal(msg){
-  clearAssetEntryState(msg||"Asset form cleared for the selected deal.");
+  clearAssetEntryState(msg||"Asset form cleared for the selected deal.",true);
   ast().activeDealKey=selectedAssetDealKey();
 }
 function ensureAssetContext(){
@@ -8204,6 +8252,10 @@ function compactSavedVisitRecord(snap){
     dealNotes:snap.dealNotes||"",
     dealLinked:!!snap.dealLinked,
     accountOnly:!!snap.accountOnly,
+    dealId:snap.dealId||"",
+    dealIds:assetSavedDealIds(snap),
+    dealName:snap.dealName||"",
+    dealAccount:snap.dealAccount||"",
     aiSpecs:snap.aiSpecs||"",
     savedAt:snap.savedAt||new Date().toISOString()
   };
@@ -8263,6 +8315,15 @@ function savedAssetSnapshot(equipmentId,dealLinked,cacId){
     snap.cost=assetInput("asset-ia-cost")||"";
     snap.currency=assetInput("asset-ia-currency")||"";
   }
+  // Which deal this asset was saved for (v436). Reports and the parts lookup
+  // only use saved assets whose deal matches the report's deal. Account-only
+  // saves and Internal Assets have no deal.
+  var forDeal=!isInternalAssetModule()&&!!A.sel&&!!A.sel.id&&ast().linkMode!=="account";
+  snap.dealId=forDeal?String(A.sel.id):"";
+  snap.dealIds=forDeal?[String(A.sel.id)]:[];
+  snap.dealName=forDeal?(A.sel.Deal_Name||""):"";
+  snap.dealAccount=forDeal?(A.sel.Account_Name||""):"";
+  snap.accountOnly=!isInternalAssetModule()&&ast().linkMode==="account";
   return snap;
 }
 function savedAssetOverviewLine(a,i){
@@ -8274,8 +8335,10 @@ function savedAssetOverviewLine(a,i){
   if(a.serial)parts.push("S/N "+a.serial);
   if(a.building)parts.push(a.building);
   if(a.designator)parts.push(a.designator);
-  if(a.dealLinked)parts.push("linked to deal");
+  if(a.dealName)parts.push((a.dealLinked?"linked to ":"for ")+a.dealName);
+  else if(a.dealLinked)parts.push("linked to deal");
   else if(a.accountOnly)parts.push("account only");
+  if(!isInternalAssetModule()&&!a.accountOnly&&!assetSavedDealIds(a).length)parts.push("deal not recorded — not used in reports");
   line+=parts.map(esc).join(" — ");
   var specStatus=savedAssetSpecStatus(a);
   var chip=specStatus?assetSpecsChip(specStatus):"";
@@ -8814,14 +8877,14 @@ function dropSupersededReportPdf(type,dealId,filename){dropQueuedReportPdfs(queu
 function enqueueReportPdfUpload(type,payload,error){
   if(!payload||!payload.b64)return;
   var older=queuedReportPdfIds(type,payload.dealId,payload.filename);
-  var q=enqueuePendingUpload({type:type,dealId:payload.dealId,historyId:payload.historyId||null,folderId:payload.folderId||null,filename:payload.filename,fileB64:payload.b64,mimeType:"application/pdf",assetLabel:type==="deal_pdf"?"Deal PDF attachment":"WorkDrive report PDF",error:error||""});
+  var q=enqueuePendingUpload({type:type,dealId:payload.dealId,historyId:payload.historyId||null,copyLabel:payload.copyLabel||"",folderId:payload.folderId||null,filename:payload.filename,fileB64:payload.b64,mimeType:"application/pdf",assetLabel:type==="deal_pdf"?"Deal PDF attachment":"WorkDrive report PDF",error:error||""});
   return Promise.resolve(q).then(function(){dropQueuedReportPdfs(older);});
 }
 async function uploadPendingDealPdf(item){await refreshZohoToken();var r=await zohoProxyFetch({action:"upload_deal_attachment",deal_id:item.dealId,filename:item.filename,file_b64:item.fileB64,mime_type:item.mimeType||"application/pdf"},90000);if(!r.ok){var txt=await r.text();throw new Error("Deal PDF "+r.status+": "+txt.substring(0,120));}
   if(item.historyId){updateHistoryRecordById(item.historyId,{dealPdfAttached:true,pdfSaved:true,pdfMissingReason:""});if(item.historyId===A.currentHistoryId){A.dealPdfAttached=true;A.pdfMissingReason="";}}}
 // The link goes to the report this PDF came from, not whatever is open now.
 async function uploadPendingWorkDrivePdf(item){await refreshZohoToken();var folderId=item.folderId||WORKDRIVE_FOLDER;var link=await uploadToWorkDrive(item.fileB64,item.filename,item.mimeType||"application/pdf",folderId,90000);if(!link)return;
-  if(item.historyId)saveReportLinks(item.historyId,{pdfUrl:link,pdfMissingReason:""});
+  if(item.historyId)saveReportLinks(item.historyId,{pdfUrl:link,pdfMissingReason:"",copyLabel:item.copyLabel||""});
   else if(A.sel&&item.dealId===A.sel.id&&item.filename===workdrivePdfFileName())A.workdrivePdfUrl=link;}
 function getPendingUploads(){try{return JSON.parse(localStorage.getItem("fp_pending_uploads")||"[]");}catch(e){return[];}}
 function savePendingUploads(items){try{localStorage.setItem("fp_pending_uploads",JSON.stringify(items));}catch(e){showToast("Could not save pending sync item",5000);}renderPendingUploads();if(typeof renderHistory==="function")renderHistory();compactPendingUploads();if(items&&items.length)schedulePendingUploadRetry("queue_saved",5000);}
@@ -9756,7 +9819,7 @@ async function saveAssetToZoho(){
     fpIdbPutPhotos(assetPhotosForIdbPut(ast().photos));
     var savedItem=ast().savedItems.find(function(a){return a.id===equipmentId;});
     var savedSnap=savedAssetSnapshot(equipmentId,dealLinked,cacId);
-    if(savedItem)Object.assign(savedItem,savedSnap,{dealLinked:savedItem.dealLinked||dealLinked,cacId:cacId||savedItem.cacId});
+    if(savedItem)Object.assign(savedItem,savedSnap,{dealLinked:savedItem.dealLinked||dealLinked,cacId:cacId||savedItem.cacId,dealIds:assetSavedDealIds(savedItem).concat(assetSavedDealIds(savedSnap)).filter(function(x,i,a){return a.indexOf(x)===i;}),dealName:savedSnap.dealName||savedItem.dealName||"",dealAccount:savedSnap.dealAccount||savedItem.dealAccount||"",dealId:savedSnap.dealId||savedItem.dealId||""});
     else ast().savedItems.push(savedSnap);
     persistAssetSavedVisit(ast().savedItems);
     renderSavedAssets();
@@ -10160,6 +10223,7 @@ function checkGen(){
   var vt=el("video-transcript");var hasT=vt&&vt.value.trim().length>0;
   var show=hasP||hasN||hasSec||hasT||(A.videos&&A.videos.length>0);
   var gb=el("gen-btn");if(gb)gb.style.display=show?"flex":"none";
+  updateCaptureEquipmentLine(show);
   var lsb=el("local-save-btn");if(lsb)lsb.style.display=show?"flex":"none";
   var cdb=el("copy-deals-btn");if(cdb){cdb.style.display=(show||!!A.report)?"flex":"none";cdb.className=surfaceNeutralClass()+"-lg";}
   var psb=el("phone-save-all-btn");if(psb)psb.style.display=hasP?"flex":"none";
@@ -10169,7 +10233,7 @@ function checkGen(){
   if(show&&gs&&gt){
     gs.style.display="block";
     var fc=SEC_IDS.filter(function(id){var e=el(id);return e&&e.value.trim();}).length;
-    var assetCount=A.asset&&ast().savedItems?ast().savedItems.length:0;
+    var assetCount=reportSavedAssets().length;
     var copyName=reportCopyLabel();
     var rows=[
       [!!copyName,"Report copy name",copyName?(copyName+" — shown in the PDF header and used in the PDF, WorkDrive, and Zoho names."+(reportCopyIsCustomer()?" Part, model, order, and serial numbers and pricing are withheld from this copy.":"")):"Type a copy name for Other, or pick Customer Copy / Internal Copy."],
@@ -10486,7 +10550,8 @@ function markReportCopyChanged(){
   // A different copy name means a different PDF/WorkDrive/attachment filename,
   // so the previous copy stays in place and this one uploads fresh.
   A.dealPdfStale=true;
-  markReportPdfOutOfDate();
+  markReportPdfOutOfDate(true);
+  A.zohoNoteId=reportCopyNoteId();
 }
 // A copy change only needs the full report re-render when it crosses the
 // customer/internal line, so typing a name does not rebuild the photo grid on
@@ -11505,6 +11570,47 @@ function partsHasLookupEvidence(){
 // The best identity this visit has for the instrument: what the Assets tab saved
 // to Zoho, plus the asset form still on screen — a technician looks parts up
 // before saving the record as often as after.
+// ---- Equipment in a report comes from that report's deal only (v436) ----
+function assetSavedDealIds(a){
+  if(!a)return[];
+  var ids=Array.isArray(a.dealIds)?a.dealIds.slice():[];
+  if(a.dealId)ids.push(a.dealId);
+  return ids.map(String).filter(function(x,i,arr){return x&&arr.indexOf(x)===i;});
+}
+// Customer assets saved this visit for the report's deal. An entry with no deal
+// id (account-only, or saved before v436) is never used in a report.
+function reportSavedAssets(){
+  var dealId=A.sel&&A.sel.id?String(A.sel.id):"";
+  if(!dealId)return[];
+  return((A.asset&&A.asset.savedItems)||[]).filter(function(a){return a&&!a.accountOnly&&assetSavedDealIds(a).indexOf(dealId)>=0;});
+}
+// The Assets form counts only when it is provably for this report's deal: the
+// customer Assets tab, deal mode, and its recorded deal is the selected one.
+function assetFormBelongsToReport(){
+  if(!A.sel||!A.sel.id||!A.asset)return false;
+  if(isInternalAssetModule())return false;
+  if(A.asset.linkMode==="account")return false;
+  var key=A.asset.activeDealKey||"";
+  return!!key&&key.split(":")[0]===String(A.sel.id);
+}
+function reportEquipmentNames(){
+  var out=[];
+  function add(o){
+    if(!o)return;
+    var n=[o.brand,o.model].filter(Boolean).join(" ")||o.name||"";
+    n=String(n).trim();if(n&&out.indexOf(n)<0)out.push(n);
+  }
+  reportSavedAssets().forEach(add);
+  if(assetFormBelongsToReport())add({brand:assetInput("asset-brand"),model:assetInput("asset-model"),name:assetInput("asset-name")});
+  return out;
+}
+function updateCaptureEquipmentLine(show){
+  var box=el("cap-equip-line");if(!box)return;
+  box.style.display=show?"block":"none";
+  if(!show)return;
+  var names=reportEquipmentNames();
+  box.textContent="Equipment in this report: "+(names.length?names.join(", "):"none from the Assets tab");
+}
 function partsEquipmentLines(){
   var out=[];
   function add(o){
@@ -11526,8 +11632,8 @@ function partsEquipmentLines(){
     var line=bits.join(", ");
     if(out.indexOf(line)<0)out.push(line);
   }
-  ((A.asset&&A.asset.savedItems)||[]).forEach(add);
-  add({brand:assetInput("asset-brand"),brandOther:assetInput("asset-brand-other"),type:assetInput("asset-type"),
+  reportSavedAssets().forEach(add);
+  if(assetFormBelongsToReport())add({brand:assetInput("asset-brand"),brandOther:assetInput("asset-brand-other"),type:assetInput("asset-type"),
     series:assetInput("asset-series"),model:assetInput("asset-model"),serial:assetInput("asset-serial"),
     category:assetInput("asset-category"),name:assetInput("asset-name"),
     nameplateAdditional:assetInput("asset-nameplate-additional"),description:assetInput("asset-description"),
@@ -11945,6 +12051,7 @@ async function generate(){
     content.push({type:"text",text:"Generate a professional field service report for a water/wastewater treatment facility.\n\nDate: "+new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"})+"\nTime: "+new Date().toLocaleTimeString()+"\nTechnician: "+technicianDisplayName()+"\n"+locInfo+"\n"+dealInfo+"\n\nGENERAL VOICE NOTES:\n"+(txVal||"None.")+"\n\n"+(transcriptVal?"VIDEO VOICE TRANSCRIPT (spoken narration transcribed from the recorded walkthrough video):\n"+transcriptVal+"\n\n":"")+(photoNotes?"TECHNICIAN NOTES ON THE EQUIPMENT PHOTOGRAPHED (written on site, one per photo):\n"+photoNotes+"\n\n":"")+equipInfo+(sectionText?"PRE-FILLED SECTIONS:\n"+sectionText+"\n":"")+"INSTRUCTIONS:\n1. Only report facts provided. Do not fabricate.\n2. Use every fact from the technician's photo notes in whichever sections they belong to, but do NOT describe or mention the photos themselves and do not refer to photo numbers.\n3. Only include sections with content.\n4. Professional field service language.\n5. End with ## KEY POINTS SUMMARY with 4-6 bullet points using -.\n6. Always label an equipment part, model, order, or serial number where it appears (for example \"Serial: 12345\", \"Part number: 4X-9921\", \"Model number: FMU90\", or \"Order code: R11CA111AA3A\") and never write one without its label — a customer copy removes the number and its label together, so a labeled number leaves a sentence that still reads. Do not invent numbers.\n7. Write every number you were given and never a placeholder in its place — no \"[redacted]\", \"withheld\", \"not shown\", or \"N/A\" — and never mention redaction, withholding, or customer copies. Removing values is handled when the copy is rendered.\n8. Section 10 is a parts order. Carry every part from the pre-filled section 10 into it with its part number, quantity, and the deficiency it is for exactly as given — never invent, correct, or drop a part number, and never add a part that was not given to you.\n9. The instrument records are the equipment's identity, not a work log: use them to name the instrument and to write its model, order, and serial numbers where they belong, and do not report work they do not describe.\n\n# FIELD SERVICE REPORT\n## 1. Site Visit Summary\n## 2. Equipment / Systems Serviced\n## 3. Work Performed\n## 4. Calibration Results & Readings\n## 5. Findings & Observations\n## 6. Issues / Deficiencies\n## 7. Recommendations & Next Steps\n## 8. Follow-Up Required\n## 9. Materials / Parts Used\n## 10. Parts Needed / Recommended\n## KEY POINTS SUMMARY"});
     var data=await callAPI({content:content,maxTok:3500,ms:90000});
     A.report=getText(data)||"Report generation failed.";
+    if(getText(data))A.reportNeedsRegen=null;
     // Fresh report text — the Deal PDF for this copy name must be replaced
     // instead of leaving the previously attached copy in place.
     A.dealPdfStale=true;
@@ -12007,7 +12114,7 @@ function reportChecklistItem(ok,label,detail){
 }
 function renderReportSaveChecklist(){
   var box=el("report-save-checklist");if(!box)return;
-  var hasDeal=!!A.sel,hasTech=!!currentTechnicianName(),hasGps=!!A.location,photoCount=A.reportPhotos&&A.reportPhotos.length||0,assetCount=A.asset&&ast().savedItems?ast().savedItems.length:0;
+  var hasDeal=!!A.sel,hasTech=!!currentTechnicianName(),hasGps=!!A.location,photoCount=A.reportPhotos&&A.reportPhotos.length||0,assetCount=reportSavedAssets().length;
   var copyName=reportCopyLabel();
   box.innerHTML="<div class='stitle' style='margin-bottom:8px'>Before Saving Report to Zoho</div>"+
     reportChecklistItem(!!copyName,"Report copy name",copyName?(copyName+" — used for the PDF, WorkDrive file, Deal attachment, and note title."+(reportCopyIsCustomer()?" Part, model, order, and serial numbers and pricing are withheld from this copy.":"")):"Name this copy (Customer Copy, Internal Copy, or your own) before saving.")+
@@ -12063,6 +12170,7 @@ function renderReportHeaderRows(){
 function renderReport(){
   if(!A.report){hideEl("rpt-content");showEl("rpt-empty");return;}
   hideEl("rpt-empty");showEl("rpt-content");
+  renderReportRegenNotice();
   renderReportCopyPickers();
   renderReportSaveChecklist();
   renderReportSaveConfirmation();
@@ -12075,7 +12183,7 @@ function renderReport(){
   renderCustomerCopyNotice();
   renderReportHeaderRows();
   var ndl=el("no-deal-rpt");if(ndl)ndl.style.display=A.sel?"none":"flex";
-  var sb=el("save-btn");if(sb)sb.disabled=!A.sel;
+  var sb=el("save-btn");if(sb)sb.disabled=!A.sel||!!A.reportNeedsRegen;
   var allPhotos=customerSafe?customerSafePhotos(A.reportPhotos):A.reportPhotos;
   // A photo whose bytes are gone from this device would render as a broken
   // image with no explanation, so leave it out and say what happened instead.
@@ -12119,7 +12227,7 @@ function workdriveFolderUrl(){
 // the heading, then the report, then one line per picture numbered as in the PDF.
 function buildZohoNote(){
   var head=["CapStone FIELD SERVICE REPORT","=============================="];
-  var marker=zohoReportMarker();if(marker)head.push(marker);
+  var marker=zohoReportMarker();if(marker){head.push(marker);head.push(noteLastUpdatedLine(new Date()));}
   var info=[];
   if(reportCopyLabel())info.push("Report Copy: "+reportCopyLabel());
   if(A.sel){info.push("Account: "+(A.sel.Account_Name||""));info.push("Deal: "+(A.sel.Deal_Name||""));info.push("Stage: "+(A.sel.Stage||""));if(A.sel.Closing_Date)info.push("Date: "+A.sel.Closing_Date);}
@@ -12143,6 +12251,7 @@ function buildReportExportText(){
   return lines.join("\n");
 }
 async function zohoSave(){
+  if(A.reportNeedsRegen)throw new Error(reportRegenMessage());
   for(var attempt=0;attempt<2;attempt++){
     if(!A.zohoNoteId){try{await findExistingZohoNote();}catch(fe){console.log("findExistingZohoNote:",fe);}}
     var payload={
@@ -12156,15 +12265,15 @@ async function zohoSave(){
     if(r.ok){
       var d={};try{d=await r.json();}catch(pe){}
       var noteId=zohoNoteIdFromResponse(d)||A.zohoNoteId||null;
-      if(noteId)A.zohoNoteId=noteId;
+      if(noteId)setReportCopyNoteId(reportCopyLabel(),noteId);
       return noteId;
     }
     var e=await r.text();
     if(r.status===401&&attempt===0){var ref=await refreshZohoToken();if(ref)continue;enqueueReportNoteSave(payload,"Token refresh failed");throw new Error("Token refresh failed");}
     if(payload.action==="update_note"&&isStaleZohoNoteError(r.status,e)){
       console.log("Stored Zoho note was not found; creating a replacement note.",e);
-      A.zohoNoteId=null;
-      updateCurrentHistory({zohoNoteId:null,zohoSaved:false});
+      A.zohoNoteId=null;copyMapSet(A.zohoNoteIds,reportCopyLabel(),null);
+      updateCurrentHistory({zohoNoteId:null,zohoNoteIds:Object.assign({},A.zohoNoteIds),zohoSaved:false});
       continue;
     }
     enqueueReportNoteSave(payload,"Proxy error "+r.status+": "+e.substring(0,100));
@@ -12193,6 +12302,7 @@ async function retryReportSave(){
 }
 async function retryReportUploads(){
   if(!A.sel||!A.report){showToast("Select a deal and generate a report first",4000);return;}
+  if(A.reportNeedsRegen){showToast(reportRegenMessage(),7000);return;}
   try{
     A.lastSaveIssue=null;renderReportRetryActions();
     showUploadStatus("Retrying report sync items...",false);
@@ -12204,7 +12314,7 @@ async function retryReportUploads(){
     await uploadReportPdfToDealAttachment();
     var savedNoteId=await zohoSave();
     updateCurrentHistory(reportSaveHistoryFields(savedNoteId));
-    A.lastSaveResult={note:true,pdf:reportPdfReachedZoho(),pdfUrl:A.workdrivePdfUrl||null,folderUrl:A.workdriveFolderUrl||null,dealPdf:!!(A.dealPdfAttached&&!A.dealPdfStale),workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:A.asset&&ast().savedItems?ast().savedItems.length:0,warning:""};
+    A.lastSaveResult={note:true,pdf:reportPdfReachedZoho(),pdfUrl:A.workdrivePdfUrl||null,folderUrl:A.workdriveFolderUrl||null,dealPdf:!!(A.dealPdfAttached&&!A.dealPdfStale),workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:reportSavedAssets().length,warning:""};
     renderReportSaveConfirmation();renderReportRetryActions();
     showUploadStatus("Retry complete: "+reportSaveOutcomeText(),!reportPdfReachedZoho());
     showToast("Retry file sync complete",4000);
@@ -12234,12 +12344,13 @@ function reportSaveOutcomeText(){
   return parts.join(", ")+".";
 }
 function reportSaveHistoryFields(noteId){
-  return{pdfSaved:reportPdfReachedZoho(),zohoSaved:true,dealPdfStale:!!A.dealPdfStale,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),zohoNoteId:noteId||A.zohoNoteId||null,
+  return{pdfSaved:reportPdfReachedZoho(),zohoSaved:true,dealPdfStale:!!A.dealPdfStale,dealPdfAttached:!!A.dealPdfAttached,dealPdfAttachments:dealPdfAttachmentMap(),copyType:normalizeReportCopyType(A.reportCopyType),copyLabel:reportCopyLabel(),zohoNoteId:noteId||A.zohoNoteId||null,zohoNoteIds:Object.assign({},A.zohoNoteIds||{}),zohoLegacyNoteId:A.zohoLegacyNoteId||null,reportNeedsRegen:null,
     workdrivePdfUrl:A.workdrivePdfUrl||null,workdriveFolderUrl:A.workdriveFolderUrl||null,workdriveFolderFallback:!!A.workdriveFolderFallback,pdfMissingReason:reportPdfReachedZoho()?"":(A.pdfMissingReason||""),inclPhotos:A.inclPhotos!==false,noteLinksStale:false};
 }
 async function saveNoteToZoho(opts){
   opts=opts||{};
   if(!A.sel||!A.report)throw new Error("Select a deal and generate a report first");
+  if(A.reportNeedsRegen)throw new Error(reportRegenMessage());
   if(A.savingToZoho)throw new Error("Save already in progress");
   saveCaptureWorkLocally({silent:true});
   requireOnline("Report save");
@@ -12301,7 +12412,7 @@ async function saveNoteToZoho(opts){
       var reWarn=el("rpt-err");if(reWarn){reWarn.textContent="Note saved, but no files confirmed in WorkDrive. Open the deal folder in WorkDrive.";reWarn.style.display="block";}
     }
     updateCurrentHistory(reportSaveHistoryFields(savedNoteId));
-    A.lastSaveResult={note:true,pdf:reportPdfReachedZoho(),pdfUrl:A.workdrivePdfUrl||null,folderUrl:A.workdriveFolderUrl||null,dealPdf:!!(A.dealPdfAttached&&!A.dealPdfStale),workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:A.asset&&ast().savedItems?ast().savedItems.length:0,warning:uploadWarning};
+    A.lastSaveResult={note:true,pdf:reportPdfReachedZoho(),pdfUrl:A.workdrivePdfUrl||null,folderUrl:A.workdriveFolderUrl||null,dealPdf:!!(A.dealPdfAttached&&!A.dealPdfStale),workdrive:!!(A.workdrivePdfUrl||A.workdriveUploadCount>0),assets:reportSavedAssets().length,warning:uploadWarning};
     A.lastSaveIssue=uploadWarning?("Some save/upload steps need retry: "+uploadWarning):null;
     renderReportSaveChecklist();
     renderReportSaveConfirmation();
@@ -12491,7 +12602,7 @@ async function uploadReportPdfToWorkDrive(){
     var fname=pdfPay.filename;
     var link=await uploadToWorkDrive(b64,fname,"application/pdf",dealFolder,90000);
     if(link){
-      saveReportLinks(A.currentHistoryId,{pdfUrl:link,pdfMissingReason:""});
+      saveReportLinks(A.currentHistoryId,{pdfUrl:link,pdfMissingReason:"",copyLabel:reportCopyLabel()});
       dropSupersededReportPdf("workdrive_pdf",A.sel&&A.sel.id,fname);
       A.workdriveUploadCount=(A.workdriveUploadCount||0)+1;
       showToast("Report PDF uploaded to WorkDrive"+(pdfPay.step?" (pictures reduced to fit)":""),5000);
@@ -12650,6 +12761,11 @@ function cloneHistoryRecordForDeal(source,deal,opts){
     pdfMissingReason:"",
     noteLinksStale:false,
     captureInProgress:!source.report,
+    zohoNoteIds:{},
+    zohoLegacyNoteId:null,
+    // The finished text names the first deal's customer: keep it to read, but
+    // it must be regenerated before it can be saved to Zoho (v436).
+    reportNeedsRegen:String(source.report||"").trim()?copiedReportOrigin(source):null,
     copiedFromId:source.id||null,
     archived:false
   };
@@ -12704,6 +12820,36 @@ function copyHistoryRecordToDeals(source,deals){
   if(!pr.saved)return{copies:[],skipped:skipped,failed:true};
   badge("tb-hist",pr.records.filter(function(r){return!r.archived;}).length||"");
   return{copies:copies,skipped:skipped};
+}
+// ---- A copied report must be regenerated before it is saved (v436) ----
+// The deal a copied report's text was written for: the first one, even
+// through a copy of a copy.
+function copiedReportOrigin(src){
+  if(!src)return null;
+  if(src.reportNeedsRegen&&(src.reportNeedsRegen.account||src.reportNeedsRegen.deal))return{account:src.reportNeedsRegen.account||"",deal:src.reportNeedsRegen.deal||""};
+  return{account:src.account||"",deal:src.deal||""};
+}
+// A copy made before v436 carries copiedFromId but no mark. Same text as the
+// original and a different deal means it still names the first customer.
+function staleCopiedReportMark(r,findRecord){
+  if(!r||!String(r.report||"").trim())return null;
+  if(r.reportNeedsRegen)return r.reportNeedsRegen;
+  if(!r.copiedFromId)return null;
+  var src=(findRecord||historyRecordById)(r.copiedFromId);
+  if(!src)return null;
+  if(String(src.report||"").trim()!==String(r.report||"").trim())return null;
+  if(String(src.dealId||"")===String(r.dealId||""))return null;
+  return copiedReportOrigin(src);
+}
+function reportRegenMessage(mark){
+  mark=mark||A.reportNeedsRegen;if(!mark)return "";
+  return "This report was written for "+(mark.account||"another account")+" — "+(mark.deal||"another deal")+". Regenerate it before saving.";
+}
+function renderReportRegenNotice(){
+  var box=el("rpt-regen");
+  var msg=A.report?reportRegenMessage():"";
+  if(box){box.style.display=msg?"block":"none";box.textContent=msg;}
+  var b=el("save-btn");if(b&&!A.savingToZoho){b.disabled=!!msg;b.title=msg||"";if(msg)b.textContent="Regenerate Before Saving";else if(b.textContent==="Regenerate Before Saving")b.textContent="Save Report to Zoho";}
 }
 function historyCopiedFromLabel(r){
   if(!r||!r.copiedFromId)return"";
@@ -12799,7 +12945,7 @@ async function saveCopiedHistoryRecordsToZoho(copies,restoreId){
       showUploadStatus("Saving copy "+(i+1)+" of "+copies.length+" to Zoho...",false);
       showToast("Saving copy "+(i+1)+" of "+copies.length+" to Zoho...",4000);
       await loadHistoryRecordIntoCapture(rec);
-      A.zohoNoteId=null;A.dealPdfAttached=false;A.dealPdfAttachments={};A.dealPdfStale=true;A.workdrivePdfUrl=null;A.lastSaveResult=null;A.lastSaveIssue=null;
+      A.zohoNoteId=null;A.zohoNoteIds={};A.zohoLegacyNoteId=null;A.dealPdfAttached=false;A.dealPdfAttachments={};A.dealPdfStale=true;A.workdrivePdfUrl=null;A.lastSaveResult=null;A.lastSaveIssue=null;
       try{await saveNoteToZoho({});ok++;}
       catch(e){fail++;console.log("copy save to zoho",e);}
     }
@@ -13692,6 +13838,7 @@ function historyStatusHtml(r){
   var pdfIn=!!(r.workdrivePdfUrl||(r.dealPdfAttached&&!r.dealPdfStale));
   chips.push(historyChip(pdfIn?"PDF in Zoho":(r.zohoSaved?"PDF Missing":"PDF Pending"),pdfIn));
   if(r.noteLinksStale)chips.push(historyChip("Note Links Need Re-save",false));
+  if(r.reportNeedsRegen)chips.push(historyChip("Regenerate Before Saving",false));
   var pending=historyPendingCountForRecord(r);
   if(pending)chips.push(historyChip(pending+" Pending Sync",false));
   var missing=historyRecordMissingPhotoCount(r);
@@ -13735,7 +13882,7 @@ function warnRestoredPhotosMissing(photos,expected){
   if(missing>0)showToast(missing+" photo"+(missing!==1?"s":"")+" from this report "+(missing!==1?"are":"is")+" no longer stored on this device — descriptions and AI notes are still here.",8000);
   return missing;
 }
-async function viewHist(i){var h=getHistory();var r=h[i];if(!r)return;A.currentHistoryId=r.id;restorePartsFromRecord(r);A.zohoNoteId=r.zohoNoteId||null;A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;A.workdrivePdfUrl=r.workdrivePdfUrl||null;A.workdriveFolderUrl=r.workdriveFolderUrl||null;A.workdriveFolderFallback=!!r.workdriveFolderFallback;A.pdfMissingReason=r.pdfMissingReason||"";A._uploadPdf=null;applyReportCopyFromRecord(r);A.report=r.report;A.reportPhotos=await fpHydratePhotoData(r.photoData||[]);warnRestoredPhotosMissing(A.reportPhotos,(r.photoData||[]).length);fpIdbPutPhotos(A.reportPhotos);await hydrateCaptureVideoFromRecord(r);A.lastSaveResult=(r.zohoSaved&&!r.dealPdfStale)?{note:true,dealPdf:!!(r.dealPdfAttached||r.pdfSaved),workdrive:!!r.pdfSaved,assets:0,warning:""}:null;setReportTechnician(r.technician||"");A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();renderReport();updateCaptureModeStatus();go("report");}
+async function viewHist(i){var h=getHistory();var r=h[i];if(!r)return;A.currentHistoryId=r.id;restorePartsFromRecord(r);A.zohoNoteId=r.zohoNoteId||null;A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;A.workdrivePdfUrl=r.workdrivePdfUrl||null;A.workdriveFolderUrl=r.workdriveFolderUrl||null;A.workdriveFolderFallback=!!r.workdriveFolderFallback;A.pdfMissingReason=r.pdfMissingReason||"";A._uploadPdf=null;applyReportCopyFromRecord(r);applyReportNoteState(r);A.report=r.report;A.reportPhotos=await fpHydratePhotoData(r.photoData||[]);warnRestoredPhotosMissing(A.reportPhotos,(r.photoData||[]).length);fpIdbPutPhotos(A.reportPhotos);await hydrateCaptureVideoFromRecord(r);A.lastSaveResult=(r.zohoSaved&&!r.dealPdfStale)?{note:true,dealPdf:!!(r.dealPdfAttached||r.pdfSaved),workdrive:!!r.pdfSaved,assets:0,warning:""}:null;setReportTechnician(r.technician||"");A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();renderReport();updateCaptureModeStatus();go("report");}
 function captureHistorySavedLabel(r){
   if(!r)return"";
   var t=r.localSavedAt||r.date;
@@ -13754,7 +13901,7 @@ async function loadHistoryRecordIntoCapture(r){
   fpIdbPutPhotos(pd);
   A.report=r.report||"";
   setReportTechnician(r.technician||"");
-  A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;A.workdrivePdfUrl=r.workdrivePdfUrl||null;A.workdriveFolderUrl=r.workdriveFolderUrl||null;A.workdriveFolderFallback=!!r.workdriveFolderFallback;A.pdfMissingReason=r.pdfMissingReason||"";A._uploadPdf=null;applyReportCopyFromRecord(r);A.currentHistoryId=r.id;A.zohoNoteId=r.zohoNoteId||null;A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();
+  A.dealPdfAttached=!!r.dealPdfAttached;A.dealPdfAttachments=r.dealPdfAttachments||{};A.dealPdfStale=!!r.dealPdfStale;A.photoViewStale=!!r.dealPdfStale;A.workdrivePdfUrl=r.workdrivePdfUrl||null;A.workdriveFolderUrl=r.workdriveFolderUrl||null;A.workdriveFolderFallback=!!r.workdriveFolderFallback;A.pdfMissingReason=r.pdfMissingReason||"";A._uploadPdf=null;applyReportCopyFromRecord(r);A.currentHistoryId=r.id;applyReportNoteState(r);A.sel=dealFromRecord(r);A.location=restoreLocationFromRecord(r);updateDealUI();updateLocationUI();
   if(r.sections)SEC_IDS.forEach(function(id){var e=el(id);if(e)e.value=r.sections[id]||"";});
   restorePartsFromRecord(r);
   var ta=el("tx");if(ta)ta.value=r.voiceNotes||"";if(el("tx2"))el("tx2").value=r.voiceNotes||"";
