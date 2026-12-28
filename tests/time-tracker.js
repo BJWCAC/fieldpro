@@ -67,6 +67,34 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const r = t.findVisits([point(8, 0, FAR * 3), point(9, 0), point(10, 0), point(10, 5, 5560), point(11, 0, 5560), point(11, 5, FAR * 3)], t.buildSites([m(45), m(45.05)], []), at(20));
     assert.strictEqual(r[0].visits[0].left, at(10, 5)); assert.strictEqual(r[1].visits[0].arrived, at(10, 5));
   });
+  const stopsOf = function (points, now) {
+    const s = t.buildSites([], [{ key: "h", name: "Home", lat: 45.2, lon: -93 }, { key: "s", name: "Shop", lat: 45, lon: -93 }]);
+    return t.findStops(points, s, t.findVisits(points, s, now || at(20)), now || at(20));
+  };
+  const HOME = 0.2 * 111195;
+  await test("stops between home and the shop", function () {
+    const r = stopsOf([point(6, 1, HOME), point(8, 45, HOME), point(8, 49, HOME - 900), point(8, 51, 18000), point(8, 53, 16000), point(8, 55, 15000), point(9, 10, 15000), point(9, 55, 15020),
+      point(10, 58, 13500), point(11, 0, 11000), point(11, 2, 8000), point(11, 14, 7000), point(11, 16, 4000), point(11, 41, 50), point(13, 0, 50)]);
+    assert.strictEqual(r.length, 3); // the last one is real too: 4 km in 25 min
+    assert.strictEqual(r[0].arrived, at(8, 55)); assert.strictEqual(r[0].left, at(10, 58)); assert(r[0].leaveUnsure);
+    assert.strictEqual(r[1].arrived, at(11, 2)); assert.strictEqual(r[1].left, at(11, 14));
+    assert(r.every(function (x) { return x.between && !x.inGap; }));
+  });
+  await test("a phone that goes quiet while driving is not a stop", function () {
+    assert.strictEqual(stopsOf([point(9, 0, 60000), point(9, 40, 30000), point(9, 41, 29000)]).length, 0);
+  });
+  await test("ordinary driving makes no stops; places aren't stops", function () {
+    const p = [point(8, 0, HOME), point(8, 30, HOME)];
+    for (let k = 1; k <= 18; k++) p.push(point(8, 30 + k, HOME - k * 1200));
+    p.push(point(8, 49, 0), point(12, 0, 0));
+    assert.strictEqual(stopsOf(p).length, 0);
+  });
+  await test("stops: lunch inside Away, after the last place, and happening now", function () {
+    const r = stopsOf([point(8, 0), point(12, 0, 600), point(12, 5, 4000), point(12, 35, 4000), point(12, 45), point(16, 0), point(16, 2, 1500), point(16, 10, 6000), point(16, 30, 6000)], at(16, 35));
+    assert.strictEqual(r.length, 2);
+    assert(r[0].inGap); assert(!r[1].between); assert(r[1].stillThere);
+    assert.strictEqual(stopsOf([]).length, 0);
+  });
   await test("personal, other-day and unmapped meetings", function () {
     const row = function (o) { return Object.assign({ Event_Title: "S", What_Id: { name: "d" }, Start_DateTime: DAY + "T09:00:00-06:00", End_DateTime: DAY + "T10:00:00-06:00", Lat: "45", Lon: "-93" }, o); };
     const m = t.pickMeetings([row({}), row({ What_Id: null }), row({ Lat: null, Lon: null }),
