@@ -3,7 +3,7 @@
 The **Results** tab is where a technician enters calibration results at the instrument and CapStone writes them to the existing Zoho result modules. It is not a new CRM module.
 
 ```text
-Last updated: 2026-12-11
+Last updated: 2026-12-27
 Status: Proposed — first slice is Certificates only
 Related: docs/CAPSTONE_DEVELOPMENT_RULES.md (Future tab rule), docs/WO_TAB_DESIGN.md (Model)
 Screens: https://claude.ai/artifact/DtrWFvwTLvbBQbTZPmnPsd (8 screens plus 3b, sample data)
@@ -66,6 +66,7 @@ The Recurring Work asset list has its own `Fulfillment_Details` (one L): what ha
 | Tolerance source | Follows **Tolerance Standard Used**. Manufacturer → asset spec. Customer Supplied Tolerances or MPCA → never the asset spec; see Tolerance source. |
 | Many people, one deal | Any number of techs can work the same deal on the same day, online or offline. Each result is its own record that carries its deal, so one person's save can never undo another's. See Many people, one deal. |
 | Offline | **The deal downloads to the phone automatically when it is opened**, so the whole job can be done with no signal. See Offline download. |
+| Time | Results saves when each asset was started and finished. It **never adds hours** to the deal's Time / Parts. See Start and finish times. |
 | Serial number | Never used to pick a record on the tech's behalf (same rule as Assets, v409). A serial mismatch warns; it does not block. |
 
 ---
@@ -149,6 +150,7 @@ Exact API names. Picklists are written by `actual_value`, which is **not always 
 | `Account` | Account | lookup → the deal's account id |
 | `Date_Performed` | Date Calibration Performed | today |
 | `Technician` | Technician | **Zoho user** lookup, matched from the tech's name. See Open items, item 4. |
+| `Work_Started` `Work_Finished` (new, not in Zoho yet) | Work Started / Work Finished | date and time. **New fields: see Start and finish times.** Not sent until they exist. |
 | `Instrument_Type` | Instrument Type | `Flow` · `Gas Monitor/Sensor` · `General` · `Pressure` · `Scale / Balance` · `Temperature` |
 | `Tolerance_Standard_Used` | Tolerance Standard Used | `Manufacturer` · `Customer Supplied Tolerances` · `MPCA` (`NIST` is marked unused in Zoho — do not offer it) |
 | `Standard_1` `Standard_2` `Standard_3` | Standard 1–3 | lookups → `Internal_Assets` |
@@ -456,6 +458,49 @@ A lookup field **Deal** (→ Deals), API name `Deal` in all three modules. Done 
 
 Backfill is optional: the repair step only acts on results that have a `Deal`.
 
+## Start and finish times (decided 2026-12-27, Brad; not built)
+
+Brad wants actual time compared with planned time on every meeting. Two parts, two jobs:
+
+| | Phone location tracker (separate, being tested) | Results |
+|---|---|---|
+| Knows | when the tech arrived, left, and was away | which deal, which asset, who, and when |
+| Doesn't know | what he was working on | drive time, setup, talking with the customer |
+
+### The rule
+
+- **The tracker sets the total hours** in the deal's Time / Parts (`Time_Tracker`), with the Start / Pause button as the backup.
+- **Results never writes a Time / Parts row and never adds to the hours.** The same time would be counted twice, and Time / Parts is used for billing. Results only shows where the hours went.
+- Install and troubleshooting jobs may have no results. They use only the tracker or the button.
+
+### What Results saves
+
+- **Work Started:** when the tech first opens the asset in Results. The draft already keeps this on the phone as `created` (v415).
+- **Work Finished:** when the tech taps **Submit certificate**, even with no signal. Not the upload time, which can be hours later.
+- Both are saved to the phone first, then sent in the same save as the result. They are sent as a time with its offset, so they read right in Zoho.
+- Set once. A retry, a later correction, or an office edit never changes either one.
+- A draft that is discarded sends nothing. Starting the asset again sets a new start.
+- **Save draft** does not set Work Finished.
+- Internal only: neither one goes on a certificate, a report, or any customer copy.
+
+### Reading them later
+
+- Start to finish is not pure work time. A tech may start an asset, go to lunch, and finish later. Take the tracker's away times out first.
+- Two assets can be open at once, so their times can overlap. Never add up asset times to get a job's hours.
+- An asset marked Not done has no result, so it has no times.
+- Main use: actual minutes by type of instrument, against the 45 minutes per asset planned today.
+
+### Ideas this makes possible (not decided)
+
+- Two deals at one site: use the deal the results belong to instead of asking the tech.
+- Time away: a result finished while the phone shows him away means the location needs a second look.
+- Job complete question: fill in the answer when every asset on the deal is done.
+- In-house work: opening an asset starts the clock, since the phone can't tell what is on the bench. The clock would still be the one Time / Parts row, not a second one.
+
+### Zoho change needed (not made; needs Brad's approval)
+
+Two date/time fields, **Work Started** (`Work_Started`) and **Work Finished** (`Work_Finished`), on `Certificates`, then `Results1` and `LS_Drawdown` when those slices are built. Checked 2026-12-27: none of the three has a date/time field of its own for this today, only a date (`Date_Performed`). They must be on the layout, because Zoho drops values sent to a field on no layout (Open items, item 2). Read the API names back from Zoho before building, and check they are not on the certificate or report templates.
+
 ## Offline download
 
 The whole deal is on the phone before the tech reaches a dead zone.
@@ -610,6 +655,7 @@ Add `tests/results-tab.js` and add it to the Testing rules list. It must cover:
 - standards: Submit is blocked with no standard, except `Gas Monitor/Sensor` with a Test Gas Lot Number; the list puts this tech's most-used first, then everyone's, and a pick on this phone counts before the next download
 - create sends `Name` = the asset's name and `Cert_Status` = `Draft`; submit, online or after an offline submit, is a separate update to `Submitted`
 - a retried save with a stored id updates and does not create
+- start and finish times: an offline submit keeps the time it was tapped, not the upload time; a retry or a correction changes neither; **Save draft** sets no finish; no Time / Parts row is ever written
 - filename rule is stable across a retake
 - two phones: two results saved at the same moment on different assets of one deal both end up linked; a stale write that blanks a link is repaired on the next deal open
 - same asset on two offline phones: the second sync asks before creating, and nothing is deleted
