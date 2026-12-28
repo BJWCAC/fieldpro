@@ -66,7 +66,7 @@ The Recurring Work asset list has its own `Fulfillment_Details` (one L): what ha
 | Tolerance source | Follows **Tolerance Standard Used**. Manufacturer → asset spec. Customer Supplied Tolerances or MPCA → never the asset spec; see Tolerance source. |
 | Many people, one deal | Any number of techs can work the same deal on the same day, online or offline. Each result is its own record that carries its deal, so one person's save can never undo another's. See Many people, one deal. |
 | Offline | **The deal downloads to the phone automatically when it is opened**, so the whole job can be done with no signal. See Offline download. |
-| Time | Results saves when each asset was started and finished. It **never adds hours** to the deal's Time / Parts. See Start and finish times. |
+| Time | Results saves when each asset was started and finished. Calibration time **never adds hours** to the deal's Time / Parts; fixing a finished result does, as `Cert review`. See Start and finish times. |
 | Serial number | Never used to pick a record on the tech's behalf (same rule as Assets, v409). A serial mismatch warns; it does not block. |
 
 ---
@@ -470,7 +470,8 @@ Brad wants actual time compared with planned time on every meeting. Two parts, t
 ### The rule
 
 - **The tracker sets the total hours** in the deal's Time / Parts (`Time_Tracker`), with the Start / Pause button as the backup.
-- **Results never writes a Time / Parts row and never adds to the hours.** The same time would be counted twice, and Time / Parts is used for billing. Results only shows where the hours went.
+- **Doing the calibration never adds hours from Results.** The same time would be counted twice, and Time / Parts is used for billing. Results only shows where those hours went.
+- **One exception: Cert review.** Fixing a finished result is counted. See Cert review time.
 - Install and troubleshooting jobs may have no results. They use only the tracker or the button.
 
 ### What Results saves
@@ -478,10 +479,26 @@ Brad wants actual time compared with planned time on every meeting. Two parts, t
 - **Work Started:** when the tech first opens the asset in Results. The draft already keeps this on the phone as `created` (v415).
 - **Work Finished:** when the tech taps **Submit certificate**, even with no signal. Not the upload time, which can be hours later.
 - Both are saved to the phone first, then sent in the same save as the result. They are sent as a time with its offset, so they read right in Zoho.
-- Set once. A retry, a later correction, or an office edit never changes either one.
+- Set once. A retry, a later correction, or an office edit never changes either one. Correction time is kept separately (Cert review time).
 - A draft that is discarded sends nothing. Starting the asset again sets a new start.
 - **Save draft** does not set Work Finished.
 - Internal only: neither one goes on a certificate, a report, or any customer copy.
+
+### Cert review time (Brad, 2026-12-27)
+
+Time spent fixing a certificate or updating its data after it was submitted is added to the deal's Time / Parts, with the Description **`Cert review`**.
+
+- **Its own row:** `Technician` = whoever did the fixing, `Event` = `Working`, `Start`, `Stop`, `Description` = `Cert review` plus the result number (`Cert review CERT1772`).
+- **Never counted twice:** if that person's clock is already running on the deal (on site, or the Start / Pause button), no row is added. The running clock already covers it.
+- **Kept apart in reports:** field time against the planned time leaves Cert review out. Cert review gets its own total, by tech and by deal.
+- **Not billed by itself:** the row has no product and no price.
+
+Proposed, to confirm before the build:
+
+- In Results, the time runs from opening a submitted result to saving the change. Opening one and changing nothing adds no row. After 10 minutes with no change it stops at the last change, so a certificate left open doesn't run up hours.
+- A fix made directly in Zoho can't be timed by CapStone. Use the Start / Pause button there, with a **Cert review** choice.
+- `Technician` in Time / Parts is a fixed list and has no Laura. Add her if she fixes certificates.
+- Check that a row with no product or price stays off the invoice, and what happens when the deal is already Closed/Invoiced.
 
 ### Reading them later
 
@@ -655,7 +672,8 @@ Add `tests/results-tab.js` and add it to the Testing rules list. It must cover:
 - standards: Submit is blocked with no standard, except `Gas Monitor/Sensor` with a Test Gas Lot Number; the list puts this tech's most-used first, then everyone's, and a pick on this phone counts before the next download
 - create sends `Name` = the asset's name and `Cert_Status` = `Draft`; submit, online or after an offline submit, is a separate update to `Submitted`
 - a retried save with a stored id updates and does not create
-- start and finish times: an offline submit keeps the time it was tapped, not the upload time; a retry or a correction changes neither; **Save draft** sets no finish; no Time / Parts row is ever written
+- start and finish times: an offline submit keeps the time it was tapped, not the upload time; a retry or a correction changes neither; **Save draft** sets no finish; doing a calibration writes no Time / Parts row
+- Cert review: changing a submitted result adds one `Cert review` row; opening one without a change, or while that person's clock is running on the deal, adds none; a retry never adds a second
 - filename rule is stable across a retake
 - two phones: two results saved at the same moment on different assets of one deal both end up linked; a stale write that blanks a link is repaired on the next deal open
 - same asset on two offline phones: the second sync asks before creating, and nothing is deleted
