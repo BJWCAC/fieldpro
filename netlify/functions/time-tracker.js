@@ -32,6 +32,8 @@ const SITE_RADIUS_M = 275;   // about 300 yards
 const MAX_ACCURACY_M = 200;  // a fix rougher than this can't tell on site from off site
 const MIN_VISIT_MIN = 5;     // shorter is a drive-past
 const SMALL_GAP_MIN = 10;    // shorter counts without asking
+const STOP_RADIUS_M = 200;   // staying within this is a stop
+const DRIVE_M_PER_S = 11;    // about 25 mph: a longer silence than the drive needs means a stop
 const QUIET_MIN = 30;        // longer without word from the phone: the time is unsure
 
 // Who may use it. "id" is the Zoho user id: a meeting's Owner is the tech.
@@ -161,6 +163,49 @@ function findVisits(points, sites, now) {
         gaps.reduce(function (t, g) { return t + (g.small ? g.ms : 0); }, 0)
     };
   });
+}
+
+// Stops anywhere that isn't a job or a test place: lunch, a parts store.
+// A parked phone sends almost nothing, so a stop can be a single point
+// followed by a silence. It only counts when driving on to the next point
+// can't explain the silence.
+function findStops(points, sites, results, now) {
+  const usable = points.filter(function (p) { return p.acc <= MAX_ACCURACY_M; })
+    .sort(function (a, b) { return a.at - b.at; });
+  const atSite = usable.map(function (p) {
+    return sites.some(function (s) { return meters(s.lat, s.lon, p.lat, p.lon) <= SITE_RADIUS_M; });
+  });
+  const visits = [];
+  const gaps = [];
+  results.forEach(function (r) { visits.push.apply(visits, r.visits); gaps.push.apply(gaps, r.gaps); });
+  const first = Math.min.apply(null, visits.map(function (v) { return v.arrived; }));
+  const last = Math.max.apply(null, visits.map(function (v) { return v.arrived; }));
+  const stops = [];
+  let i = 0;
+  while (i < usable.length) {
+    if (atSite[i]) { i++; continue; }
+    const a = usable[i];
+    let j = i;
+    while (j + 1 < usable.length && !atSite[j + 1] &&
+      meters(a.lat, a.lon, usable[j + 1].lat, usable[j + 1].lon) <= STOP_RADIUS_M) j++;
+    const seen = usable[j];
+    const next = usable[j + 1];
+    const stillThere = !next && now - seen.at <= QUIET_MIN * 60000;
+    const end = next ? next.at : (stillThere ? now : seen.at);
+    const drive = next ? meters(seen.lat, seen.lon, next.lat, next.lon) / DRIVE_M_PER_S * 1000 : 0;
+    if (Math.max(seen.at - a.at, end - drive - a.at) >= MIN_VISIT_MIN * 60000) {
+      stops.push({
+        lat: seen.lat, lon: seen.lon, arrived: a.at, lastSeen: seen.at, end: end, stillThere: stillThere,
+        left: next ? next.at : null, leaveUnsure: !!next && next.at - seen.at > QUIET_MIN * 60000,
+        inGap: gaps.some(function (g) { return a.at >= g.from && end <= g.to; }),
+        between: a.at > first && a.at < last
+      });
+      i = j + 1;
+    } else {
+      i++;
+    }
+  }
+  return stops;
 }
 
 // ---------- storage: Netlify Blobs, or a folder when run on a computer ----------
@@ -344,6 +389,20 @@ function siteHtml(r, now) {
   return h + "<tr class=total><th>On site</th><td>" + length(r.total) + "</td></tr></table></section>";
 }
 
+function stopsHtml(stops) {
+  if (!stops.length) return "";
+  let h = "<section><h2>Other stops</h2><p class=sub>5 minutes or longer, not at a job or a test place.</p><table>";
+  stops.forEach(function (s, i) {
+    h += "<tr class=stop><th>Stop " + (i + 1) + "</th><td>" + clock(s.arrived) + " to " +
+      (s.stillThere ? "now" : s.left === null ? "not recorded" : clock(s.left)) + " (" + length(s.end - s.arrived) + ")<small>" +
+      (s.leaveUnsure ? "Left as early as " + clock(s.lastSeen) + ". The phone was quiet in between. " : "") +
+      (s.inGap ? "Part of the Away time above." : s.between ? "Between two places, so it would ask about this." : "Before the first place or after the last, so it wouldn't ask.") +
+      "</small><a target=_blank rel=\"noopener noreferrer\" href=\"https://www.google.com/maps?q=" + s.lat + "," + s.lon + "\">Map</a> " +
+      "<button class=link data-lat=\"" + s.lat + "\" data-lon=\"" + s.lon + "\">Name this place</button></td></tr>";
+  });
+  return h + "</table></section>";
+}
+
 function setupLink(user, password, host) {
   const config = {
     _type: "configuration", mode: 3, url: "https://" + host + "/.netlify/functions/time-tracker",
@@ -363,7 +422,7 @@ function pageHtml(o) {
     "a{color:#0b5cad}nav a,button,.btn{display:inline-block;min-height:44px;padding:10px 14px;border:1px solid #9fb0c0;border-radius:8px;background:#fff;color:#0b5cad;font:inherit;text-decoration:none}" +
     "section,.box{background:#fff;border-radius:10px;padding:14px;margin:12px 0}.sub{color:#52616f;font-size:15px}.warn{background:#fff1d6}" +
     "table{width:100%;border-collapse:collapse}th{width:92px;text-align:left;font-weight:400;color:#52616f;vertical-align:top;padding:7px 0}td{padding:7px 0;font-weight:600}" +
-    "small{display:block;font-weight:400;color:#52616f;font-size:14px}.gap td,.gap th{background:#f7f2e6}.total td,.total th{border-top:2px solid #17212b}" +
+    "small{display:block;font-weight:400;color:#52616f;font-size:14px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
     "button.link{border:0;padding:0 6px;min-height:0;text-decoration:underline;background:none}summary{padding:10px 0;cursor:pointer}" +
     "</style></head><body><h1>Time log: " + esc(PEOPLE[o.user].name) + "</h1><p>" + dayName(o.day) + "</p>";
   h += "<nav><a href=\"?day=" + shiftDay(o.day, -1) + "\">Day before</a>" +
@@ -377,6 +436,7 @@ function pageHtml(o) {
   }
   if (o.zohoError) h += "<div class=\"box warn\">Couldn't read the Zoho meetings: " + esc(o.zohoError) + ". Refresh to try again.</div>";
   o.results.forEach(function (r) { h += siteHtml(r, o.now); });
+  h += stopsHtml(o.stops || []);
   o.meetings.filter(function (m) { return m.lat === null; }).forEach(function (m) {
     h += "<section><h2>" + esc(m.title.split(" - ")[0]) + "</h2><p class=sub>" + esc(m.deal) +
       "</p><p>This meeting has no map location in Zoho, so it can't be matched.</p></section>";
@@ -396,6 +456,7 @@ function pageHtml(o) {
     "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.'})}" +
     "document.getElementById('mark').onclick=function(){var n=prompt('Name this place','Shop');if(!n)return;msg.textContent='Finding where you are...';" +
     "navigator.geolocation.getCurrentPosition(function(p){send({action:'add_place',name:n,lat:p.coords.latitude,lon:p.coords.longitude})},function(){msg.textContent='The browser could not get your location. Allow location for this page and try again.'},{enableHighAccuracy:true,timeout:20000})};" +
+    "document.querySelectorAll('[data-lat]').forEach(function(b){b.onclick=function(){var n=prompt('Name this place','');if(n)send({action:'add_place',name:n,lat:Number(b.dataset.lat),lon:Number(b.dataset.lon)})}});" +
     "document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){send({action:'remove_place',key:b.dataset.remove})}});" +
     "</script></body></html>";
 }
@@ -440,11 +501,13 @@ async function showPage(store, who, event, now) {
   let meetings = [];
   let zohoError = "";
   try { meetings = await zohoMeetings(PEOPLE[who.user].id, day); } catch (e) { zohoError = e.message; }
+  const sites = buildSites(meetings, places);
+  const results = findVisits(points, sites, now);
   const nonce = crypto.randomBytes(16).toString("base64");
   return answer(200, "text/html; charset=utf-8", pageHtml({
     user: who.user, day: day, now: now, nonce: nonce, points: points, meetings: meetings, zohoError: zohoError,
     contact: contact ? JSON.parse(contact) : null,
-    results: findVisits(points, buildSites(meetings, places), now),
+    results: results, stops: findStops(points, sites, results, now),
     setup: setupLink(who.user, who.password, event.headers.host)
   }), {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
@@ -486,6 +549,6 @@ async function handler(event) {
 exports.handler = handler;
 exports._test = {
   local: local, dayStart: dayStart, shiftDay: shiftDay, isWorkTime: isWorkTime, meters: meters, buildSites: buildSites,
-  findVisits: findVisits, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
+  findVisits: findVisits, findStops: findStops, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
   pointKey: pointKey, readPointKey: readPointKey, setupLink: setupLink, pageHtml: pageHtml
 };
