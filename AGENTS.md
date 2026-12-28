@@ -53,6 +53,7 @@ There is no test framework. Per `docs/CAPSTONE_DEVELOPMENT_RULES.md`, the standa
 - `node tests/results-storage.js` (plain Node script; required for any change to where or how the Results download is stored — IndexedDB `results_cache`, field slimming, failed-stage handling, boot cleanup of `fp_results_*`)
 - `node tests/tab-order.js` (plain Node script; required for any change to the per-device tab order — `src/tab-order.js`, `fp_tab_order`)
 - `node tests/report-right-deal.js` (plain Node script; required for any change to which equipment a report or parts lookup uses — `reportSavedAssets()`, `assetFormBelongsToReport()`, the deal recorded on saved assets — the copied-report regenerate block, or the one-note-per-copy Zoho notes, their Report ID marker, `Last updated:` line and per-copy PDF links)
+- `node tests/time-tracker.js` (plain Node script; required for any change to `netlify/functions/time-tracker.js`)
 - `git diff --check`
 
 ### Versioning gotcha
