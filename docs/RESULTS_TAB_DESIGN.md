@@ -491,14 +491,31 @@ Time spent fixing a certificate or updating its data after it was submitted is a
 - **Its own row:** `Technician` = whoever did the fixing, `Event` = `Working`, `Start`, `Stop`, `Description` = `Cert review` plus the result number (`Cert review CERT1772`).
 - **Never counted twice:** if that person's clock is already running on the deal (on site, or the Start / Pause button), no row is added. The running clock already covers it.
 - **Kept apart in reports:** field time against the planned time leaves Cert review out. Cert review gets its own total, by tech and by deal.
-- **Not billed by itself:** the row has no product and no price.
+- **Every fix is tracked,** billed or not, so CAC can see what fixing certificates costs.
+- **Some fixes are billed.** Each Cert review row is marked one or the other:
+
+| | Our fix | Customer asked for it |
+|---|---|---|
+| Example | wrong reading, missing data | new information or a change after the certificate went out |
+| `Billable` | `Not Billable` | `Billable` |
+| Product and price | none | **Labor Office**, at its price in Zoho ($195/hour on 2026-12-27) |
+| On an invoice | never | yes |
+| In the cost report | yes | yes |
+
+- **Cost is not the billing rate.** The report multiplies hours by one hourly cost Brad picks. No one's pay is stored in CapStone or Zoho for this.
 
 Proposed, to confirm before the build:
 
 - In Results, the time runs from opening a submitted result to saving the change. Opening one and changing nothing adds no row. After 10 minutes with no change it stops at the last change, so a certificate left open doesn't run up hours.
 - A fix made directly in Zoho can't be timed by CapStone. Use the Start / Pause button there, with a **Cert review** choice.
-- `Technician` in Time / Parts is a fixed list and has no Laura. Add her if she fixes certificates.
-- Check that a row with no product or price stays off the invoice, and what happens when the deal is already Closed/Invoiced.
+- When the change is saved, CapStone asks **Our fix** or **Customer asked for it**. Nothing is picked ahead of time. Until it is answered, the row is not billed and shows as needing an answer.
+- **Deal already Closed/Invoiced:** the row still goes on that deal, so the cost stays with the job. The old invoice is not changed. If it is billable, Garrett gets a Cliq message with the deal, the time and the amount, and he decides whether to send a new invoice.
+
+Checked in Zoho 2026-12-27:
+
+- `Billable` (label **Billable?**, choices `Billable` / `Not Billable`) already exists in Time / Parts but is unused. It must go back on the layout before CapStone writes it, because Zoho drops values sent to a field on no layout (Open items, item 2).
+- `Invoiced_T_P` (label **Invoiced T/P**) is not ticked on any of the 200 newest rows, though 150 of them are on Closed/Invoiced deals. It can't be used to tell what was billed unless invoicing starts ticking it.
+- Not known yet: how Time / Parts rows get onto an invoice. Before the build, test on one draft invoice that a `Not Billable` row with no product stays off and a `Billable` row shows up.
 
 ### Reading them later
 
