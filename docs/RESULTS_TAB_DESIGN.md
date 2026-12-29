@@ -533,7 +533,7 @@ The process isn't running, the meter isn't up to temperature, the operator isn't
 
 **Needed first: each tech signs in as himself.** The time log has one user, Brad. A name picked from a list in CapStone isn't enough for hours that may be billed.
 
-**Billing (proposed, not decided by Brad):** hourly jobs bill waiting at the normal rate on its own line. Per-meter calibrations include the first 30 minutes per visit and bill the rest, once the quote terms say so. Nothing is billed by itself.
+**Billing:** the first **15 minutes** of waiting are included (Brad, 2026-12-29), counted per job per day. Still proposed: hourly jobs bill waiting at the normal rate on its own line, and per-meter calibrations bill what is past the 15 minutes once the quote terms say so. Nothing is billed by itself.
 
 **Order:** finish testing the tracker alone, and finish the Results screens as planned. Join them after both work.
 

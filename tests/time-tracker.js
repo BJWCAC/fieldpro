@@ -291,6 +291,30 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     }
     assert.strictEqual((await all()).length, 2);
   });
+  await test("a double tap is one wait; Ready to work ends them all; a running wait's start can be fixed", async function () {
+    const store = t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "tt4-")));
+    const blind = Object.assign({}, store, { list: async function () { return { blobs: [] }; } }); // the first tap isn't visible yet
+    await t.waitAction(blind, "brad", { action: "wait_start", deal: "1", reason: 0 }, at(10, 12));
+    await t.waitAction(blind, "brad", { action: "wait_start", deal: "1", reason: 0 }, at(10, 12) + 4000);
+    assert.strictEqual((await t.readWaits(store, "brad", DAY)).length, 1);
+    await t.waitAction(store, "brad", { action: "wait_start", deal: "1", reason: 0 }, at(10, 14)); // already running
+    let w = await t.readWaits(store, "brad", DAY); assert.strictEqual(w.length, 1);
+    assert.strictEqual(await t.waitAction(store, "brad", { action: "wait_save", id: w[0].id, deal: "1", reason: 0, from: "09:05", to: "" }, at(10, 20)), "");
+    w = await t.readWaits(store, "brad", DAY); assert.strictEqual(w[0].start, at(9, 5)); assert.strictEqual(w[0].end, 0);
+    await t.saveWait(store, "brad", { id: "old", deal: "1", start: at(10, 12), end: 0, reason: 0 }, at(10, 21)); // the doubled ones already saved
+    assert.strictEqual(await t.waitAction(store, "brad", { action: "wait_stop", id: w[0].id }, at(10, 45)), "");
+    w = await t.readWaits(store, "brad", DAY); assert.strictEqual(w.length, 2); assert(w.every(function (x) { return x.end === at(10, 45); }));
+  });
+  await test("waiting shows what is past the 15 minutes included", function () {
+    const show = function (to) {
+      const pts = [point(9, 0), point(11, 0)];
+      const m = job(); m.assets = [];
+      return t.pageHtml({ user: "brad", day: DAY, now: at(11, 1), nonce: "n", points: pts, meetings: [m], contact: null, setup: "x", stops: [],
+        waits: [{ id: "a", deal: "1", start: at(9, 30), end: to, reason: 0 }], results: t.analyze(pts, t.buildSites([m], []), at(11, 1)).results });
+    };
+    assert(show(at(10, 15)).indexOf("30 min past the 15 minutes included") > 0);
+    assert(show(at(9, 45)).indexOf("Within the 15 minutes included") > 0);
+  });
   await test("waiting comes out of the job time; overlaps and time away don't count twice", function () {
     const r = run([point(8, 50, FAR), point(9, 0), point(11, 0), point(11, 2, 900), point(11, 42, 900), point(11, 45), point(13, 0), point(13, 1, 900)]);
     const w = function (a, b) { return { start: a, end: b }; };
