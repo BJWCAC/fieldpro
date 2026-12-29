@@ -3,7 +3,7 @@
 The **Results** tab is where a technician enters calibration results at the instrument and CapStone writes them to the existing Zoho result modules. It is not a new CRM module.
 
 ```text
-Last updated: 2026-12-27
+Last updated: 2026-12-28
 Status: Proposed — first slice is Certificates only
 Related: docs/CAPSTONE_DEVELOPMENT_RULES.md (Future tab rule), docs/WO_TAB_DESIGN.md (Model)
 Screens: https://claude.ai/artifact/DtrWFvwTLvbBQbTZPmnPsd (8 screens plus 3b, sample data)
@@ -470,6 +470,9 @@ Brad wants actual time compared with planned time on every meeting. Two parts, t
 ### The rule
 
 - **The tracker sets the total hours** in the deal's Time / Parts (`Time_Tracker`), with the Start / Pause button as the backup.
+- **Every job is tracked, calibrations included** (Brad, 2026-12-28). This replaces the 2026-12-06 rule that calibration deals get no Time / Parts rows. Calibrations are still priced per meter, so their rows are for comparing only: `Billable` = `Not Billable`, no product, no price. Hourly jobs keep their Labor product. Nothing is written until a draft invoice shows that a `Not Billable` row stays off.
+- **Compared with two plans:** each day's actual time against that meeting's planned length, and the deal's total against its `Duration`.
+- **Several sites on one job:** the main site and every deal asset with its own `Location_Coordinates` count as the job. Driving between them counts (Brad, 2026-12-28); a stop of 10 minutes or more on the way is asked about.
 - **Doing the calibration never adds hours from Results.** The same time would be counted twice, and Time / Parts is used for billing. Results only shows where those hours went.
 - **One exception: Cert review.** Fixing a finished result is counted. See Cert review time.
 - Install and troubleshooting jobs may have no results. They use only the tracker or the button.
@@ -483,6 +486,18 @@ Brad wants actual time compared with planned time on every meeting. Two parts, t
 - A draft that is discarded sends nothing. Starting the asset again sets a new start.
 - **Save draft** does not set Work Finished.
 - Internal only: neither one goes on a certificate, a report, or any customer copy.
+
+### Time per asset (proposed 2026-12-28; asked for by Brad)
+
+The phone can't tell which meter a tech is standing at, so the split comes from Results.
+
+- **One asset at a time per tech.** Opening an asset in Results starts its time. Opening another one moves the time to that one. **Submit** stops it. Opening the first one again adds to it. No extra button.
+- **Lunch and other time away come out,** using the tracker.
+- **Whatever is left is `Not on an asset`:** setup, talking with the customer, driving between sites. Assets plus that line always equal the job's total, so nothing is counted twice.
+- **Two techs on one asset:** both techs' minutes are added.
+- **Stored in one new number field, Actual Minutes, on the deal's asset row** (`Assets_and_Checklist`), beside the result link. One field there covers certificates, Result 1, drawdowns, and jobs with no result. It is written with the row link, under the same one-row-then-check rule. Not made; needs Brad's approval.
+- **Planned is 45 minutes per asset today.** Once there is enough history, the report shows the real average by type of instrument, and Brad can plan with those.
+- **Until this is built:** job total ÷ number of assets gives an average per asset, and jobs with remote sites already show time at each site.
 
 ### Cert review time (Brad, 2026-12-27)
 
@@ -690,6 +705,7 @@ Add `tests/results-tab.js` and add it to the Testing rules list. It must cover:
 - create sends `Name` = the asset's name and `Cert_Status` = `Draft`; submit, online or after an offline submit, is a separate update to `Submitted`
 - a retried save with a stored id updates and does not create
 - start and finish times: an offline submit keeps the time it was tapped, not the upload time; a retry or a correction changes neither; **Save draft** sets no finish; doing a calibration writes no Time / Parts row
+- time per asset: opening a second asset stops the first; reopening adds; time away is taken out; assets plus `Not on an asset` equals the job total
 - Cert review: changing a submitted result adds one `Cert review` row; opening one without a change, or while that person's clock is running on the deal, adds none; a retry never adds a second
 - filename rule is stable across a retake
 - two phones: two results saved at the same moment on different assets of one deal both end up linked; a stale write that blanks a link is repaired on the next deal open
