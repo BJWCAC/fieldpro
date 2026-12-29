@@ -515,6 +515,7 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
       if (where.indexOf("v8/Products/") === 0) return [{ Unit_Price: z.price }];
       if (where.indexOf("/Notes") > 0) { if (method === "GET") return z.notes; z.notes.push(data.data[0]); return [{ code: "SUCCESS" }]; }
       if (method === "GET") return [{ Deal_Name: "Deal " + where.split("/").pop(), Stage: "Active", Workorder_Item_Type: z.type, Time_Tracker: where === "v8/Deals/1" ? z.rows : z.other || [] }];
+      if (where.indexOf("v8/Events/") === 0) return [{ code: "SUCCESS" }];
       data.data[0].Time_Tracker.forEach(function (r) { if (!r.id && !z.lose) z.rows = z.rows.concat([Object.assign({ id: "new" + z.rows.length }, r)]); });
       return [{ code: "SUCCESS" }];
     };
@@ -571,6 +572,100 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const several = await planFor(fakeZoho(), { meetings: [m("1"), m("2")], waits: [wait(at(9), at(10), { deal: "2" })] });
     assert.strictEqual(several.deals, 2); assert(several.lines.length && several.lines.every(function (l) { return !l.on && l.text === "Calibration on site"; }));
   });
+  const jobAt = function (id, a, b) { return Object.assign(job(), { assets: [], start: a, end: b, dealId: id, deal: "Deal <" + id + ">" }); };
+  const twoJobs = function (pts, a, b) { return t.analyze(pts || [point(8, 50), point(11, 0), point(14, 0, 900)], t.buildSites([a || jobAt("1", at(9), at(11)), b || jobAt("2", at(11, 30), at(14))], []), at(15)).results[0]; };
+  const cut = function (x) { return x.parts.map(function (p) { return [p.deal, t.hourMinute(p.from), t.hourMinute(p.to)].join(" "); }); };
+  await test("two jobs at one site: split by the taps, or by the calendar, or not at all", function () {
+    const r = twoJobs();
+    const tapped = t.splitJobs(r, [{ deal: "2", start: at(9, 5) }, { deal: "1", start: at(10) }, { deal: "2", start: at(12) }, { deal: "9", start: at(13) }]);
+    assert.strictEqual(tapped.source, "tapped"); assert.deepStrictEqual(cut(tapped), ["2 08:50 10:00", "1 10:00 12:00", "2 12:00 14:00"]);
+    const cal = t.splitJobs(r, []); assert.strictEqual(cal.source, "calendar"); assert.deepStrictEqual(cut(cal), ["1 08:50 11:30", "2 11:30 14:00"]);
+    const late = t.splitJobs(r, [{ deal: "2", start: at(11) }]); assert(late.early); assert.deepStrictEqual(cut(late), ["1 08:50 11:00", "2 11:00 14:00"]);
+    assert(!t.splitJobs(r, [{ deal: "2", start: at(9, 4) }]).early); assert(!t.splitJobs(r, [{ deal: "1", start: at(10) }]).early);
+    assert.deepStrictEqual(cut(t.splitJobs(twoJobs(null, jobAt("1", at(9), at(14)), jobAt("2", at(10), at(11))), [{ deal: "2", start: at(12) }])), ["1 08:50 12:00", "2 12:00 14:00"]);
+    assert.strictEqual(t.splitJobs(twoJobs(null, jobAt("1", at(9), at(14)), jobAt("2", at(10), at(11))), []).source, "none");
+    assert.strictEqual(t.splitJobs(twoJobs(null, jobAt("1", at(0), at(24)), null), []).source, "none");
+    assert.deepStrictEqual(cut(t.splitJobs(morning(), [])).length, 1);
+    const lunch = twoJobs([point(9, 0), point(11, 45), point(12, 0, 600), point(12, 35, FAR), point(12, 43), point(14, 0), point(14, 5, 900)]);
+    const s = t.splitJobs(lunch, [{ deal: "1", start: at(9) }, { deal: "2", start: at(12, 20) }]); assert.deepStrictEqual(cut(s), ["1 09:00 12:00", "2 12:43 14:05"]);
+    assert.strictEqual(s.parts.reduce(function (a, p) { return a + p.to - p.from; }, 0), lunch.total);
+  });
+  await test("two jobs: each gets its own lines, and nothing is offered twice", async function () {
+    const more = { points: [point(8, 50), point(11, 0), point(11, 58), point(11, 59, 900)], meetings: [jobAt("1", at(9), at(10)), jobAt("2", at(10), at(12))],
+      waits: [wait(at(9), at(9, 40)), wait(at(9, 40), at(10), { id: "v", deal: "2" })], picks: [{ deal: "1", start: at(8, 55) }, { deal: "2", start: at(10, 30) }] };
+    const p = await planFor(fakeZoho(), more); assert.strictEqual(p.source, "tapped"); assert(p.lines.every(function (l) { return l.on; }));
+    assert.deepStrictEqual(brief(p.lines), ["08:50|09:00|false|Calibration on site", "09:00|09:15|false|Waiting on customer: Process not running", "09:15|09:40|true|Waiting on customer: Process not running", "10:00|10:30|false|Calibration on site"]);
+    more.meetings.reverse().forEach(function (m) { m.dealId = m.dealId === "1" ? "2" : "1"; }); more.waits.forEach(function (w) { w.deal = w.deal === "1" ? "2" : "1"; }); more.picks.forEach(function (x) { x.deal = x.deal === "1" ? "2" : "1"; });
+    assert.deepStrictEqual(brief((await planFor(fakeZoho(), more)).lines), ["09:40|10:00|true|Waiting on customer: Process not running", "10:30|11:59|false|Calibration on site"]);
+  });
+  await test("picking a job: tap, tap again, switch, fix, remove; a switch ends the other job's wait", async function () {
+    const store = t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "tt9-"))); const recent = []; const rw = [];
+    const go = function (m, h, mi) { return t.pickAction(store, "brad", m, at(h, mi), recent, rw); };
+    const list = async function () { return (await t.readPicks(store, "brad", DAY, recent)).map(function (x) { return x.deal + " " + t.hourMinute(x.start); }); };
+    assert.strictEqual(await go({ action: "job_start", deal: "1" }, 9, 1), ""); await go({ action: "job_start", deal: "1" }, 9, 2); assert.deepStrictEqual(await list(), ["1 09:01"]);
+    await t.waitAction(store, "brad", { action: "wait_start", deal: "1", reason: 0 }, at(10), rw);
+    await go({ action: "job_start", deal: "2" }, 10, 20); assert.deepStrictEqual(await list(), ["1 09:01", "2 10:20"]);
+    assert.strictEqual((await t.readWaits(store, "brad", DAY, rw))[0].end, at(10, 20));
+    const id = (await t.readPicks(store, "brad", DAY, recent))[1].id;
+    assert.strictEqual(await go({ action: "job_save", id: id, deal: "2", from: "10:05" }, 10, 30), ""); assert.deepStrictEqual(await list(), ["1 09:01", "2 10:05"]);
+    assert.deepStrictEqual((await t.readPicks(t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "ttA-"))), "brad", DAY, recent)).length, 2); // from the browser alone
+    assert(await go({ action: "job_save", deal: "1", from: "12:00" }, 10, 31)); assert(await go({ action: "job_save", deal: "1", from: "" }, 10, 31)); assert(await go({ action: "job_start", deal: "x" }, 10, 31)); assert(await go({ action: "job_remove", id: "nope" }, 10, 31));
+    assert.strictEqual(await go({ action: "job_remove", id: id }, 10, 40), ""); assert.deepStrictEqual(await list(), ["1 09:01"]);
+  });
+  await test("the job list shows only where there are several jobs", function () {
+    const show = function (meetings, picks, pts) {
+      return t.pageHtml({ user: "brad", day: DAY, now: at(12), nonce: "n", points: [], meetings: meetings, contact: null, setup: "x", stops: [], waits: [], picks: picks,
+        results: t.analyze(pts || [point(9, 0), point(11, 55)], t.buildSites(meetings, []), at(12)).results });
+    };
+    const both = [jobAt("1", at(9), at(11)), jobAt("2", at(11, 30), at(14))];
+    assert.strictEqual(show([both[0]], []).indexOf("Which job are you on?"), -1);
+    const h = show(both, [{ id: "a", deal: "1", start: at(9), saved: 1 }]); assert(h.indexOf("Which job are you on?") > 0); assert(h.indexOf("On this one since 9:00 AM") > 0);
+    assert(h.indexOf('data-job="2"') > 0 && h.indexOf('data-job="1"') < 0); assert(h.indexOf("Deal &#60;2&#62;") > 0 && h.indexOf("Deal <2>") < 0);
+    const left = show(both, [], [point(9, 0), point(11, 0), point(11, 40, FAR)]); assert(left.indexOf("Time on each job") > 0 && left.indexOf("data-job=\"") < 0 && left.indexOf("goes by the meeting times") > 0);
+  });
+  // Two customers: deals 1, 2 and 3 are Acme's, 4 is another's.
+  const acme = function (more) {
+    const z = Object.assign({ writes: [], stage: { 1: "Active", 2: "Quote Sent.", 3: "Closed/Invoiced", 4: "Active" }, answer: { code: "SUCCESS", details: { id: "900" } } }, more);
+    z.call = async function (method, where, data) {
+      if (method !== "GET") { z.writes.push({ method: method, where: where, data: data }); return [z.answer]; }
+      if (where.indexOf("v8/Accounts/10/Deals") === 0) return ["1", "2", "3"].map(function (id) { return { id: id, Deal_Name: "Job <" + id + ">", Stage: z.stage[id] }; });
+      const id = where.split("/")[2].split("?")[0];
+      return [{ id: id, Deal_Name: "Job " + id, Stage: z.stage[id], Account_Name: { id: id === "4" ? "11" : "10", name: "Acme" }, Lat: "46", Lon: "-94" }];
+    };
+    return z;
+  };
+  await test("another job: lists the customer's open jobs that aren't on the calendar", async function () {
+    const z = acme(); const o = await t.openJobs("1", [jobAt("1", at(9), at(11))], z.call);
+    assert.strictEqual(o.customer, "Acme"); assert.deepStrictEqual(o.jobs.map(function (j) { return j.id + j.stage; }), ["2Quote Sent."]); assert.strictEqual(z.writes.length, 0);
+    const h = t.addHtml(Object.assign(o, { near: "1", now: at(11, 5), nonce: "n" })); assert(h.indexOf("Job &#60;2&#62;") > 0 && h.indexOf("Job <2>") < 0); assert(h.indexOf('value="11:05"') > 0);
+    assert(t.addHtml({ customer: "Acme", jobs: [], near: "1", now: at(11), nonce: "n" }).indexOf("no other open jobs") > 0);
+  });
+  await test("another job: one meeting for him alone, with no one invited and no automation", async function () {
+    const z = acme(); const near = jobAt("1", at(9), at(11));
+    assert.deepStrictEqual(await t.addMeeting({ near: near, deal: "2", start: at(11, 5), owner: "77" }, z.call), { id: "900" });
+    assert.strictEqual(z.writes.length, 1); assert.deepStrictEqual(z.writes[0].data.trigger, []);
+    const e = z.writes[0].data.data[0]; assert(!("Participants" in e) && !("Who_Id" in e)); assert.strictEqual(e.$send_notification, false);
+    assert.deepStrictEqual([e.Event_Title, e.Start_DateTime, e.End_DateTime, e.Owner.id, e.What_Id.id, e.$se_module, e.Lat, e.Lon],
+      ["Acme - Unplanned - Calibrations & Controls", "2026-12-28T11:05:00-06:00", "2026-12-28T12:05:00-06:00", "77", "2", "Deals", "45", "-93"]);
+    for (const deal of ["3", "4"]) { const y = acme(); assert((await t.addMeeting({ near: near, deal: deal, start: at(11), owner: "77" }, y.call)).problem); assert.strictEqual(y.writes.length, 0); }
+    assert((await t.addMeeting({ near: near, deal: "2", start: at(11), owner: "77" }, acme({ answer: { code: "MANDATORY_NOT_FOUND", message: "required" } }).call)).problem);
+    const read = t.pickMeetings([{ id: "900", Event_Title: e.Event_Title, Start_DateTime: e.Start_DateTime, End_DateTime: e.End_DateTime, What_Id: { id: "2", name: "Job 2" }, Lat: e.Lat, Lon: e.Lon }], at(0), at(24));
+    assert(read[0].unplanned); assert.strictEqual(read[0].id, "900");
+  });
+  await test("an unplanned job: earlier time stays on the planned one, and its made-up hour is never used", function () {
+    const extra = Object.assign(jobAt("2", at(11), at(12)), { unplanned: true }); const plan = jobAt("1", at(9), at(14));
+    const r = twoJobs(null, plan, extra);
+    assert.deepStrictEqual(cut(t.splitJobs(r, [{ deal: "2", start: at(11) }])), ["1 08:50 11:00", "2 11:00 14:00"]);
+    assert.deepStrictEqual(cut(t.splitJobs(r, [{ deal: "2", start: at(11) }, { deal: "1", start: at(12) }])), ["1 08:50 11:00", "2 11:00 12:00", "1 12:00 14:00"]);
+    assert.strictEqual(t.scheduledStart([Object.assign({}, extra, { start: at(8) }), plan]), at(9)); assert.strictEqual(t.scheduledStart([extra]), 0);
+  });
+  await test("sending an unplanned job also sets its meeting to the real times, and only its meeting", async function () {
+    const z = fakeZoho([{ id: "o", Technician: "Brad White", Start: t.zohoTime(at(8)), Stop: t.zohoTime(at(8, 30)) }]); const r = await t.sendJob(job1({ meeting: "900" }), z.call); assert.strictEqual(r.saved, 2);
+    const e = z.writes.filter(function (w) { return w.where.indexOf("v8/Events/") === 0; }); assert.strictEqual(e.length, 1); assert.strictEqual(e[0].where, "v8/Events/900");
+    assert.deepStrictEqual(e[0].data, { data: [{ Start_DateTime: "2026-12-28T08:00:00-06:00", End_DateTime: "2026-12-28T11:00:00-06:00", $send_notification: false }], trigger: [] });
+    const bad = fakeZoho([], { fail: function (m, w) { return w.indexOf("v8/Events/") === 0; } }); assert(/old times/.test((await t.sendJob(job1({ meeting: "900" }), bad.call)).warnings[0]));
+    const none = fakeZoho(); await t.sendJob(job1(), none.call); assert(!none.writes.some(function (w) { return w.where.indexOf("v8/Events/") === 0; }));
+  });
   await test("sending refuses other websites and bad lines", async function () {
     const body = JSON.stringify({ action: "zoho_send", day: DAY, deal: "1", lines: [] });
     assert.strictEqual((await call("POST", { body: body })).statusCode, 403);
@@ -580,7 +675,8 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
   await test("Zoho is written in one place only, and nothing is ever deleted there", function () {
     const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/time-tracker.js"), "utf8");
     assert.strictEqual((src.match(/zohoapis\.com/g) || []).length, 1);
-    assert.strictEqual((src.match(/call\("PUT"/g) || []).length, 1); assert.strictEqual((src.match(/call\("POST"/g) || []).length, 1);
+    // Time / Parts lines and the unplanned meeting's times; the deal note and that meeting
+    assert.deepStrictEqual(src.match(/call\("(PUT|POST)", "v8\/\w+/g).sort(), ['call("POST", "v8/Deals', 'call("POST", "v8/Events', 'call("PUT", "v8/Deals', 'call("PUT", "v8/Events']);
     assert(!/"(DELETE|PATCH)"|_delete/.test(src));
   });
   console.log(n + " passed");
