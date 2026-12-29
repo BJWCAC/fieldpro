@@ -37,6 +37,7 @@ const MIN_VISIT_MIN = 5;     // shorter is a drive-past
 const SMALL_GAP_MIN = 10;    // shorter counts without asking
 const STOP_RADIUS_M = 200;   // staying within this is a stop
 const DRIVE_M_PER_S = 11;    // about 25 mph: a longer silence than the drive needs means a stop
+const WAIT_INCLUDED_MIN = 15; // waiting the customer gets at no charge, per job per day (Brad, 2026-12-29)
 const QUIET_MIN = 30;        // longer without word from the phone: the time is unsure
 
 // Who may use it. "id" is the Zoho user id: a meeting's Owner is the tech.
@@ -339,20 +340,32 @@ async function readPlaces(store, user) {
 const WAIT_REASONS = ["Process not running", "Not up to temperature", "Operator not available", "Lockout or permit", "No access to the meter", "Other"];
 
 // Nothing is ever overwritten: each change is a new entry holding the whole
-// line, and the newest one counts. A new entry shows right away, while Netlify
-// can take a minute to show a changed or deleted one.
+// line, and the newest one counts. Netlify can take a minute to list a new
+// entry, so the browser also carries the last few changes (recent) and they are
+// read together. Without that, a change looks like it didn't work.
 //   wait/<user>/<day>/<saved>_<id>_<deal>_<start>_<end, 0 while waiting>_<reason>_<1 when removed>
-async function saveWait(store, user, w, now) {
-  await store.set("wait/" + user + "/" + local(w.start).day + "/" +
-    [now, w.id, w.deal, w.start, w.end || 0, w.reason, w.gone ? 1 : 0].join("_"), "1");
+async function saveWait(store, user, w, now, recent) {
+  const line = [now, w.id, w.deal, w.start, w.end || 0, w.reason, w.gone ? 1 : 0].join("_");
+  await store.set("wait/" + user + "/" + local(w.start).day + "/" + line, "1");
+  if (recent) recent.push(line);
 }
 
-async function readWaits(store, user, day) {
+function recentWaits(event) {
+  const m = /(?:^|;\s*)tt_waits=([0-9_.-]*)/.exec((event.headers && event.headers.cookie) || "");
+  return m ? m[1].split(".").filter(Boolean) : [];
+}
+
+function rememberWaits(recent) {
+  return { "Set-Cookie": "tt_waits=" + recent.slice(-15).join(".") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict" };
+}
+
+async function readWaits(store, user, day, recent) {
   const newest = {};
-  (await listKeys(store, "wait/" + user + "/" + day + "/")).forEach(function (key) {
-    const f = key.split("/").pop().split("_");
+  const lines = (await listKeys(store, "wait/" + user + "/" + day + "/")).map(function (key) { return key.split("/").pop(); });
+  lines.concat(recent || []).forEach(function (line) {
+    const f = line.split("_");
     const w = { saved: Number(f[0]), id: f[1], deal: f[2], start: Number(f[3]), end: Number(f[4]), reason: Number(f[5]), gone: f[6] === "1" };
-    if (f.length !== 7 || !isFinite(w.start) || !WAIT_REASONS[w.reason]) return;
+    if (f.length !== 7 || !(w.start > 0) || !isFinite(w.end) || !isFinite(w.saved) || !WAIT_REASONS[w.reason] || local(w.start).day !== day) return;
     if (!newest[w.id] || newest[w.id].saved < w.saved) newest[w.id] = w;
   });
   return Object.keys(newest).map(function (id) { return newest[id]; }).filter(function (w) { return !w.gone; })
@@ -384,33 +397,43 @@ function waitingTime(result, waits, now) {
 }
 
 // Returns an error to show, or "" when saved.
-async function waitAction(store, user, msg, now) {
+async function waitAction(store, user, msg, now, recent) {
   const day = isDay(msg.day) ? msg.day : local(now).day;
   if (day > local(now).day || day < shiftDay(local(now).day, -KEEP_DAYS)) return "That day can't be changed.";
-  const waits = await readWaits(store, user, day);
+  const waits = await readWaits(store, user, day, recent);
   const old = waits.find(function (w) { return w.id === String(msg.id || ""); });
   if (msg.action === "wait_stop" || msg.action === "wait_remove") {
     if (!old) return "That waiting time isn't there anymore. Refresh the page.";
-    if (msg.action === "wait_stop" && old.end) return "";
-    await saveWait(store, user, Object.assign({}, old, msg.action === "wait_stop" ? { end: now } : { gone: true }), now);
+    if (msg.action === "wait_remove") {
+      await saveWait(store, user, Object.assign({}, old, { gone: true }), now, recent);
+      return "";
+    }
+    // "Ready to work" ends every wait still running, so none is left behind.
+    for (const w of waits.filter(function (x) { return !x.end; })) await saveWait(store, user, Object.assign({}, w, { end: now }), now, recent);
     return "";
   }
   const deal = String(msg.deal || "");
   const reason = Number(msg.reason);
   if (!/^\d{1,25}$/.test(deal) || !Number.isInteger(reason) || !WAIT_REASONS[reason]) return "Pick a reason.";
   if (msg.action === "wait_start") {
-    for (const w of waits.filter(function (x) { return !x.end; })) await saveWait(store, user, Object.assign({}, w, { end: now }), now);
-    await saveWait(store, user, { id: String(now), deal: deal, start: now, end: 0, reason: reason }, now);
+    // Two taps in the same minute get the same id, so they are one wait even
+    // when the second arrives before the first can be seen.
+    const id = [Math.floor(now / 60000), deal, reason].join("-");
+    const running = waits.filter(function (x) { return !x.end; });
+    if (running.some(function (w) { return w.deal === deal && w.reason === reason; })) return "";
+    for (const w of running) await saveWait(store, user, Object.assign({}, w, { end: now }), now, recent);
+    await saveWait(store, user, { id: id, deal: deal, start: now, end: 0, reason: reason }, now, recent);
     return "";
   }
   if (msg.action === "wait_save") {
     if (msg.id && !old) return "That waiting time isn't there anymore. Refresh the page.";
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(msg.from || "") || !/^([01]\d|2[0-3]):[0-5]\d$/.test(msg.to || "")) return "Fill in both times.";
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(msg.from || "") || (msg.to ? !/^([01]\d|2[0-3]):[0-5]\d$/.test(msg.to) : !(old && !old.end))) return "Fill in both times.";
     const start = localTime(day, msg.from);
-    const end = localTime(day, msg.to);
-    if (end <= start) return "The end time has to be after the start time.";
+    const end = msg.to ? localTime(day, msg.to) : 0;
+    if (!end && start > now) return "The start time hasn't happened yet.";
+    if (end && end <= start) return "The end time has to be after the start time.";
     if (end > now + 60000) return "The end time hasn't happened yet.";
-    await saveWait(store, user, { id: old ? old.id : String(now), deal: deal, start: start, end: end, reason: reason }, now);
+    await saveWait(store, user, { id: old ? old.id : String(now), deal: deal, start: start, end: end, reason: reason }, now, recent);
     return "";
   }
   return "Unknown action.";
@@ -602,7 +625,7 @@ function waitHtml(r, waits, o) {
       "<button class=main>Start waiting on customer</button></form>";
   }
   return h + "<details class=waitadd><summary>Add waiting time I missed</summary><form class=waitform data-wait=wait_save><input type=hidden name=id>" + dealPicker(meetings) +
-    "<label>Reason<select name=reason>" + reasonOptions(0) + "</select></label><div class=two><label>From<input type=time name=from required></label><label>To<input type=time name=to required></label></div>" +
+    "<label>Reason<select name=reason>" + reasonOptions(0) + "</select></label><div class=two><label>From<input type=time name=from required></label><label>To<input type=time name=to required></label></div><p class=sub data-running hidden>Leave To empty if you're still waiting.</p>" +
     "<button class=main>Save waiting time</button></form></details>";
 }
 
@@ -658,7 +681,8 @@ function siteHtml(r, o) {
   h += "<tr class=total><th>" + (s.spots.length > 1 ? "On the job" : "On site") + "</th><td>" + length(r.total) + "</td></tr>";
   const waited = waitingTime(r, waits, now);
   if (waited) {
-    h += "<tr><th>Waiting</th><td>" + length(waited) + "</td></tr><tr><th>Working</th><td>" + length(Math.max(0, r.total - waited)) + "</td></tr>";
+    const past = waited - WAIT_INCLUDED_MIN * 60000;
+    h += "<tr><th>Waiting</th><td>" + length(waited) + "<small>" + (past >= 60000 ? length(past) + " past the " + WAIT_INCLUDED_MIN + " minutes included." : "Within the " + WAIT_INCLUDED_MIN + " minutes included.") + "</small></td></tr><tr><th>Working</th><td>" + length(Math.max(0, r.total - waited)) + "</td></tr>";
   }
   const bySpot = s.spots.map(function (x, k) {
     return r.visits.reduce(function (t, v) { return t + (v.spot === k ? v.end - v.arrived : 0); }, 0);
@@ -811,11 +835,11 @@ function pageHtml(o) {
     "navigator.geolocation.getCurrentPosition(function(p){send({action:'add_place',name:n,lat:p.coords.latitude,lon:p.coords.longitude})},function(){msg.textContent='The browser could not get your location. Allow location for this page and try again.'},{enableHighAccuracy:true,timeout:20000})};" +
     "document.querySelectorAll('[data-lat]').forEach(function(b){b.onclick=function(){var n=prompt('Name this place','');if(n)send({action:'add_place',name:n,lat:Number(b.dataset.lat),lon:Number(b.dataset.lon)})}});" +
     "document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){b.textContent='Removing...';send({action:'remove_place',key:b.dataset.remove})}});" +
-    "var day='" + o.day + "';function wait(b){b.day=day;return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.ok?location.reload():r.text().then(function(t){alert(r.status===400?t:'That did not save. Write down the time and try again.')})}).catch(function(){alert('No connection, so that did not save. Write down the time and add it later.')})}" +
-    "document.querySelectorAll('[data-wait]').forEach(function(f){f.onsubmit=function(e){e.preventDefault();var b={action:f.dataset.wait};new FormData(f).forEach(function(v,k){b[k]=v});var x=f.querySelector('button');x.disabled=true;wait(b).then(function(){x.disabled=false})}});" +
-    "document.querySelectorAll('[data-waitstop]').forEach(function(b){b.onclick=function(){b.disabled=true;wait({action:'wait_stop',id:b.dataset.waitstop}).then(function(){b.disabled=false})}});" +
-    "document.querySelectorAll('[data-waitremove]').forEach(function(b){b.onclick=function(){if(confirm('Remove this waiting time?'))wait({action:'wait_remove',id:b.dataset.waitremove})}});" +
-    "document.querySelectorAll('[data-waitedit]').forEach(function(b){b.onclick=function(){var d=b.closest('section').querySelector('.waitadd'),f=d.querySelector('form');d.open=true;d.querySelector('summary').textContent='Fix waiting time';f.elements.id.value=b.dataset.waitedit;f.elements.deal.value=b.dataset.deal;f.reason.value=b.dataset.reason;f.from.value=b.dataset.from;f.to.value=b.dataset.to;d.scrollIntoView({block:'center'})}});" +
+    "var day='" + o.day + "';function wait(b,x){b.day=day;if(x){x.disabled=true;x.textContent='Saving...'}var old=x&&x.dataset.t;function back(){if(x){x.disabled=false;x.textContent=old}}return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.ok?location.reload():r.text().then(function(t){back();alert(r.status===400?t:'That did not save. Write down the time and try again.')})}).catch(function(){back();alert('No connection, so that did not save. Write down the time and add it later.')})}" +
+    "document.querySelectorAll('[data-wait]').forEach(function(f){f.onsubmit=function(e){e.preventDefault();var b={action:f.dataset.wait};new FormData(f).forEach(function(v,k){b[k]=v});var x=f.querySelector('button');x.dataset.t=x.textContent;wait(b,x)}});" +
+    "document.querySelectorAll('[data-waitstop]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:'wait_stop',id:b.dataset.waitstop},b)}});" +
+    "document.querySelectorAll('[data-waitremove]').forEach(function(b){b.onclick=function(){if(confirm('Remove this waiting time?')){b.dataset.t=b.textContent;wait({action:'wait_remove',id:b.dataset.waitremove},b)}}});" +
+    "document.querySelectorAll('[data-waitedit]').forEach(function(b){b.onclick=function(){var d=b.closest('section').querySelector('.waitadd'),f=d.querySelector('form');d.open=true;d.querySelector('summary').textContent='Fix waiting time';f.elements.to.required=!!b.dataset.to;f.querySelector('[data-running]').hidden=!!b.dataset.to;f.elements.id.value=b.dataset.waitedit;f.elements.deal.value=b.dataset.deal;f.reason.value=b.dataset.reason;f.from.value=b.dataset.from;f.to.value=b.dataset.to;d.scrollIntoView({block:'center'})}});" +
     "var map=null,marks=[];function el(i){return document.getElementById(i)}" +
     "function drawMap(){if(map||!el('map')||!window.L)return;var d=JSON.parse(el('mapdata').textContent);map=L.map('map',{attributionControl:true});" +
     "L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">OpenStreetMap</a> contributors'}).addTo(map);" +
@@ -884,7 +908,7 @@ async function showPage(store, who, event, now) {
     .sort(function (a, b) { return a.at - b.at; });
   const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
   await Promise.all(oldWaits.map(function (k) { return store.delete(k); }));
-  const waits = await readWaits(store, who.user, day);
+  const waits = await readWaits(store, who.user, day, recentWaits(event));
   const removed = justRemoved(event);
   const places = (await readPlaces(store, who.user)).filter(function (p) { return removed.indexOf(placeCode(p.key)) < 0; });
   const contact = await store.get("contact/" + who.user);
@@ -930,8 +954,9 @@ async function handler(event) {
       return answer(200, "application/json", "{\"ok\":true}", rememberRemoved(justRemoved(event).filter(function (c) { return c !== placeCode(key); })));
     }
     if (String(msg.action).indexOf("wait_") === 0) {
-      const problem = await waitAction(store, who.user, msg, now);
-      return problem ? answer(400, "text/plain; charset=utf-8", problem) : answer(200, "application/json", "{\"ok\":true}");
+      const recent = recentWaits(event);
+      const problem = await waitAction(store, who.user, msg, now, recent);
+      return problem ? answer(400, "text/plain; charset=utf-8", problem) : answer(200, "application/json", "{\"ok\":true}", rememberWaits(recent));
     }
     if (msg.action === "remove_place" && String(msg.key).indexOf("place/" + who.user + "/") === 0) {
       await store.delete(msg.key);
