@@ -438,6 +438,29 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     await store.set("wait/brad/" + DAY + "/" + [1, "older", "1", at(8), at(8, 30), 0, 0].join("_"), "1"); // saved before notes existed
     assert.strictEqual((await t.readWaits(store, "brad", DAY)).length, 2);
   });
+  await test("each wait has its own form; Start is folded once he left or a wait is listed", function () {
+    const show = function (pts, waits) {
+      const m = job(); m.assets = [];
+      return t.pageHtml({ user: "brad", day: DAY, now: at(12), nonce: "n", points: pts, meetings: [m], contact: null, setup: "x", stops: [], waits: waits,
+        results: t.analyze(pts, t.buildSites([m], []), at(12)).results });
+    };
+    const here = [point(9, 0), point(11, 55)]; const left = [point(9, 0), point(11, 0), point(11, 5, FAR)];
+    const w = { id: "77", deal: "1", start: at(9), end: at(10), reason: 1, note: "Told \"Pat\"", noteRef: 5 };
+    assert.strictEqual(show(here, []).indexOf("Start a new wait"), -1);
+    assert(show(left, []).indexOf("Start a new wait") > 0);
+    const h = show(here, [w]); assert(h.indexOf("Start a new wait") > 0);
+    const form = h.slice(h.indexOf("class=waitfix"), h.indexOf("Remove this wait"));
+    assert(form.indexOf('name=id value="77"') > 0); assert(form.indexOf("Told &#34;Pat&#34;</textarea>") > 0); assert(form.indexOf('value="09:00"') > 0 && form.indexOf('value="10:00"') > 0);
+    assert(show(here, [Object.assign({}, w, { note: "" })]).indexOf("it hasn't loaded") > 0);
+  });
+  await test("a note that hasn't loaded isn't wiped by saving other changes", async function () {
+    const store = t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "tt8-")));
+    await t.waitAction(store, "brad", { action: "wait_start", deal: "1", reason: 0, note: "Keep me" }, at(9, 1));
+    const slow = Object.assign({}, store, { get: async function () { return null; } });
+    const id = (await t.readWaits(store, "brad", DAY))[0].id;
+    await t.waitAction(slow, "brad", { action: "wait_save", id: id, deal: "1", reason: 1, from: "09:00", to: "10:00", note: "" }, at(10, 1));
+    const w = (await t.readWaits(store, "brad", DAY))[0]; assert.strictEqual(w.note, "Keep me"); assert.strictEqual(w.reason, 1);
+  });
   await test("setup link holds what the app needs", function () {
     const c = JSON.parse(Buffer.from(decodeURIComponent(t.setupLink("brad", "pw", "example.test").split("inline=")[1]), "base64").toString());
     assert.strictEqual(c._type, "configuration"); assert.strictEqual(c.mode, 3); assert.strictEqual(c.monitoring, 1);
