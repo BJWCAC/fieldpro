@@ -15,7 +15,7 @@ const SITE = { lat: 45, lon: -93 };
 const point = function (h, m, north, acc) { return { at: at(h, m), lat: 45 + (north || 0) / 111195, lon: -93, acc: acc || 15 }; };
 const FAR = 5000;
 const site = function () { return t.buildSites([{ title: "A", deal: "d", start: 0, end: 1, lat: 45, lon: -93 }], []); };
-const run = function (points, now) { return t.findVisits(points, site(), now || at(20))[0]; };
+const run = function (points, now) { return t.analyze(points, site(), now || at(20)).results[0]; };
 let n = 0;
 async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
 
@@ -34,13 +34,13 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const r = run([point(9, 20, FAR), point(9, 31), point(11, 45), point(12, 0, 600), point(12, 10, FAR), point(12, 35, FAR), point(12, 43), point(15, 0), point(15, 5, 900)]);
     assert.strictEqual(r.visits.length, 2);
     assert.strictEqual(r.visits[0].arrived, at(9, 31)); assert.strictEqual(r.visits[0].left, at(12, 0));
-    assert.strictEqual(r.gaps[0].ms, 43 * 60000); assert(!r.gaps[0].small);
+    assert.strictEqual(r.gaps[0].ms, 43 * 60000); assert.strictEqual(r.gaps[0].kind, "ask");
     assert.strictEqual(r.total, (149 + 142) * 60000);
     assert(!r.visits[0].leaveUnsure);
   });
   await test("short trip out counts without asking", function () {
     const r = run([point(9, 0, FAR), point(9, 10), point(10, 0), point(10, 2, 500), point(10, 9), point(11, 0), point(11, 1, 500)]);
-    assert(r.gaps[0].small); assert.strictEqual(r.total, 111 * 60000);
+    assert(r.gaps[0].kind === "small"); assert.strictEqual(r.total, 111 * 60000);
   });
   await test("driving past is not a visit", function () {
     assert.strictEqual(run([point(9, 0, FAR), point(9, 10), point(9, 12, FAR)]).visits.length, 0);
@@ -64,12 +64,12 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
   await test("two sites; two meetings at one site", function () {
     const m = function (lat) { return { title: "x", deal: "", start: 0, end: 1, lat: lat, lon: -93 }; };
     assert.strictEqual(t.buildSites([m(45), m(45.0005), m(45.05)], []).length, 2);
-    const r = t.findVisits([point(8, 0, FAR * 3), point(9, 0), point(10, 0), point(10, 5, 5560), point(11, 0, 5560), point(11, 5, FAR * 3)], t.buildSites([m(45), m(45.05)], []), at(20));
+    const r = t.analyze([point(8, 0, FAR * 3), point(9, 0), point(10, 0), point(10, 5, 5560), point(11, 0, 5560), point(11, 5, FAR * 3)], t.buildSites([m(45), m(45.05)], []), at(20)).results;
     assert.strictEqual(r[0].visits[0].left, at(10, 5)); assert.strictEqual(r[1].visits[0].arrived, at(10, 5));
   });
   const stopsOf = function (points, now) {
     const s = t.buildSites([], [{ key: "h", name: "Home", lat: 45.2, lon: -93 }, { key: "s", name: "Shop", lat: 45, lon: -93 }]);
-    return t.findStops(points, s, t.findVisits(points, s, now || at(20)), now || at(20));
+    return t.analyze(points, s, now || at(20)).stops;
   };
   const HOME = 0.2 * 111195;
   await test("stops between home and the shop", function () {
@@ -78,7 +78,7 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert.strictEqual(r.length, 3); // the last one is real too: 4 km in 25 min
     assert.strictEqual(r[0].arrived, at(8, 55)); assert.strictEqual(r[0].left, at(10, 58)); assert(r[0].leaveUnsure);
     assert.strictEqual(r[1].arrived, at(11, 2)); assert.strictEqual(r[1].left, at(11, 14));
-    assert(r.every(function (x) { return x.between && !x.inGap; }));
+    assert(r.every(function (x) { return x.between && !x.gap; }));
   });
   await test("a phone that goes quiet while driving is not a stop", function () {
     assert.strictEqual(stopsOf([point(9, 0, 60000), point(9, 40, 30000), point(9, 41, 29000)]).length, 0);
@@ -92,8 +92,61 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
   await test("stops: lunch inside Away, after the last place, and happening now", function () {
     const r = stopsOf([point(8, 0), point(12, 0, 600), point(12, 5, 4000), point(12, 35, 4000), point(12, 45), point(16, 0), point(16, 2, 1500), point(16, 10, 6000), point(16, 30, 6000)], at(16, 35));
     assert.strictEqual(r.length, 2);
-    assert(r[0].inGap); assert(!r[1].between); assert(r[1].stillThere);
+    assert.strictEqual(r[0].gap, "ask"); assert(!r[1].between); assert(r[1].stillThere);
     assert.strictEqual(stopsOf([]).length, 0);
+  });
+  // Main site at 0, a lift station 3 km north, a well 6 km north.
+  const job = function (more) {
+    return { title: "City", deal: "d", dealId: "1", start: at(9), end: at(12), lat: 45, lon: -93,
+      assets: [{ name: "Lift 1", lat: 45 + 3000 / 111195, lon: -93 }, { name: "Well 2", lat: 45 + 6000 / 111195, lon: -93 }].concat(more || []) };
+  };
+  const other = { title: "Other", deal: "o", dealId: "2", start: at(9), end: at(12), lat: 45.2, lon: -93, assets: [] };
+  await test("one job, three sites: every site and the driving between them count", function () {
+    const s = t.buildSites([job([{ name: "Pump at main", lat: 45.001, lon: -93 }])], []);
+    assert.strictEqual(s.length, 1); assert.strictEqual(s[0].spots.length, 3);
+    const r = t.analyze([point(8, 50, -FAR), point(9, 0), point(10, 0), point(10, 2, 1500), point(10, 6, 3000), point(10, 40, 3000),
+      point(10, 42, 4500), point(10, 45, 6000), point(11, 30, 6000), point(11, 32, 8000)], s, at(20));
+    const j = r.results[0];
+    assert.deepStrictEqual(j.visits.map(function (v) { return v.spot; }), [0, 1, 2]);
+    assert(j.gaps.every(function (g) { return g.kind === "drive"; }));
+    assert.strictEqual(j.total, 152 * 60000); assert.strictEqual(r.stops.length, 0);
+  });
+  await test("only at the remote site still counts as on the job", function () {
+    const r = t.analyze([point(9, 0, FAR * 3), point(9, 30, 6000), point(11, 0, 6000), point(11, 2, FAR * 3)], t.buildSites([job()], []), at(20)).results[0];
+    assert.strictEqual(r.visits[0].spot, 2); assert.strictEqual(r.total, 92 * 60000);
+  });
+  await test("a real stop between two sites is taken out and asked about", function () {
+    const r = t.analyze([point(9, 0), point(10, 0), point(10, 2, 1500), point(10, 32, 1500), point(10, 36, 3000), point(11, 0, 3000), point(11, 2, 1500)], t.buildSites([job()], []), at(20));
+    const g = r.results[0].gaps[0];
+    assert.strictEqual(g.kind, "drive"); assert.strictEqual(g.stopped, 34 * 60000); assert.strictEqual(g.counted, 0);
+    assert.strictEqual(r.stops[0].gap, "drive");
+  });
+  await test("another job in between is never counted on this one", function () {
+    const r = t.analyze([point(8, 0), point(9, 0), point(9, 20, 22239), point(10, 0, 22239), point(10, 20, 3000), point(11, 0, 3000), point(11, 1, 1500)], t.buildSites([job(), other], []), at(20)).results;
+    assert.strictEqual(r[0].gaps[0].kind, "other"); assert.strictEqual(r[0].gaps[0].counted, 0); assert.strictEqual(r[1].total, 60 * 60000);
+  });
+  await test("coordinates over 30 miles away are skipped and listed", function () {
+    const s = t.buildSites([job([{ name: "Bad", lat: 43.5, lon: -93 }])], [])[0];
+    assert.deepStrictEqual(s.wrong, ["Bad"]); assert.strictEqual(s.spots.length, 3);
+  });
+  await test("a meeting with no map location uses its assets", function () {
+    const m = job(); m.lat = null; m.lon = null;
+    assert.strictEqual(t.buildSites([m], [])[0].spots.length, 2);
+  });
+  await test("reads asset coordinates; leaves out addresses and junk", function () {
+    assert.deepStrictEqual(t.readCoordinates(" 45.01, -93.5 "), { lat: 45.01, lon: -93.5 });
+    ["1", "", null, "1220 oak crest drive", "0.0, 0.0", "-93.5, 45.01"].forEach(function (x) { assert.strictEqual(t.readCoordinates(x), null); });
+  });
+  await test("remote sites come from the deal's asset rows, read only", async function () {
+    const asked = [];
+    const m = [job(), job()]; m.forEach(function (x) { x.assets = []; });
+    await t.addRemoteSites(m, async function (p) {
+      asked.push(p);
+      return p.indexOf("Deals/1") === 0 ? [{ Assets_and_Checklist: [{ Assets: { id: "11" } }, { Assets: { id: "12" } }, { Assets: null }] }]
+        : [{ Name: "Lift  1", Location_Coordinates: "45.02, -93.0" }, { Name: "Main pump", Location_Coordinates: null }];
+    });
+    assert.strictEqual(asked.length, 2); assert(asked[1].indexOf("ids=11,12&") > 0);
+    assert.deepStrictEqual(m[1].assets, [{ name: "Lift 1", lat: 45.02, lon: -93 }]);
   });
   await test("personal, other-day and unmapped meetings", function () {
     const row = function (o) { return Object.assign({ Event_Title: "S", What_Id: { name: "d" }, Start_DateTime: DAY + "T09:00:00-06:00", End_DateTime: DAY + "T10:00:00-06:00", Lat: "45", Lon: "-93" }, o); };
@@ -142,10 +195,30 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert.strictEqual((await call("POST", { headers: h, body: JSON.stringify({ action: "remove_place", key: "contact/brad" }) })).statusCode, 400);
     assert.strictEqual((await call("POST", { headers: h, body: JSON.stringify({ action: "remove_place", key: key }) })).statusCode, 200);
   });
+  await test("a removed place stays gone while Netlify still lists it", async function () {
+    const h = { host: "x", authorization: auth("brad", "made-up-password-1"), "sec-fetch-site": "same-origin" };
+    const add = JSON.stringify({ action: "add_place", name: "Slow place", lat: 45, lon: -93 });
+    await call("POST", { headers: h, body: add });
+    const name = fs.readdirSync(dir).find(function (f) { return f.indexOf("place") === 0; });
+    const r = await call("POST", { headers: h, body: JSON.stringify({ action: "remove_place", key: decodeURIComponent(name) }) });
+    fs.writeFileSync(path.join(dir, name), "1"); // still listed, as Netlify may do
+    const cookie = r.headers["Set-Cookie"].split(";")[0];
+    const page = async function (c) { return (await call("GET", { headers: Object.assign({}, h, { cookie: c }) })).body; };
+    assert((await page("")).indexOf("Slow place") > 0);
+    assert((await page("a=b; " + cookie)).indexOf("Slow place") < 0);
+    const again = await call("POST", { headers: Object.assign({}, h, { cookie: cookie }), body: add });
+    assert((await page(again.headers["Set-Cookie"].split(";")[0])).indexOf("Slow place") > 0);
+    fs.rmSync(path.join(dir, name));
+  });
   await test("page escapes names", function () {
     const h = t.pageHtml({ user: "brad", day: DAY, now: at(20), nonce: "n", points: [], meetings: [], contact: null, setup: "x",
-      results: t.findVisits([], t.buildSites([], [{ key: "k", name: "<img>", lat: 45, lon: -93 }]), at(20)) });
+      results: t.analyze([], t.buildSites([], [{ key: "k", name: "<img>", lat: 45, lon: -93 }]), at(20)).results });
     assert(h.indexOf("<img>") < 0); assert(h.indexOf("&#60;img&#62;") > 0);
+  });
+  await test("calendar button shows the short date and only allows days that are kept", function () {
+    const h = t.pageHtml({ user: "brad", day: DAY, now: at(12) + 86400000, nonce: "n", points: [], meetings: [], contact: null, setup: "x", results: [] });
+    assert(h.indexOf("Dec 28<input") > 0);
+    assert(h.indexOf('value="2026-12-28" min="2026-11-29" max="2026-12-29"') > 0);
   });
   await test("setup link holds what the app needs", function () {
     const c = JSON.parse(Buffer.from(decodeURIComponent(t.setupLink("brad", "pw", "example.test").split("inline=")[1]), "base64").toString());

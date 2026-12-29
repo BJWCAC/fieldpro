@@ -29,6 +29,7 @@ const WORK_START = 6;        // 6:00 AM
 const WORK_END = 19;         // 7:00 PM
 const KEEP_DAYS = 30;
 const SITE_RADIUS_M = 275;   // about 300 yards
+const JOB_RADIUS_M = 48300;   // 30 miles: an asset farther from the main site has bad coordinates
 const MAX_ACCURACY_M = 200;  // a fix rougher than this can't tell on site from off site
 const MIN_VISIT_MIN = 5;     // shorter is a drive-past
 const SMALL_GAP_MIN = 10;    // shorter counts without asking
@@ -87,6 +88,10 @@ function dayName(day) {
   return new Date(day + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" });
 }
 
+function shortDay(day) {
+  return new Date(day + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+}
+
 function length(ms) {
   const m = Math.round(ms / 60000);
   if (m < 60) return m + " min";
@@ -102,91 +107,148 @@ function meters(aLat, aLon, bLat, bLon) {
   return 12742000 * Math.asin(Math.min(1, Math.sqrt(s)));
 }
 
-// Meetings (and test places) at the same spot are one site.
+// A job can have several spots: the main site (the meeting's map location) and
+// every asset on the deal that has its own coordinates, such as a lift station.
+// Being at any of them is being on the job. Meetings with the same main site,
+// and test places close to a spot, share one entry.
 function buildSites(meetings, places) {
   const sites = [];
-  function put(lat, lon, item, kind) {
-    let site = sites.find(function (s) { return meters(s.lat, s.lon, lat, lon) <= SITE_RADIUS_M; });
-    if (!site) { site = { lat: lat, lon: lon, meetings: [], places: [] }; sites.push(site); }
-    site[kind].push(item);
+  function near(spots, lat, lon) {
+    return spots.find(function (s) { return meters(s.lat, s.lon, lat, lon) <= SITE_RADIUS_M; });
   }
-  meetings.forEach(function (m) { if (m.lat !== null) put(m.lat, m.lon, m, "meetings"); });
-  places.forEach(function (p) { put(p.lat, p.lon, p, "places"); });
+  function start(lat, lon, names) {
+    const site = { lat: lat, lon: lon, spots: [{ lat: lat, lon: lon, names: names }], meetings: [], places: [], wrong: [] };
+    sites.push(site);
+    return site;
+  }
+  meetings.forEach(function (m) {
+    const assets = m.assets || [];
+    if (m.lat === null && !assets.length) return;
+    const lat = m.lat === null ? assets[0].lat : m.lat;
+    const lon = m.lat === null ? assets[0].lon : m.lon;
+    const site = sites.find(function (s) { return near([s], lat, lon); }) ||
+      start(lat, lon, m.lat === null ? [] : ["Main site"]);
+    site.meetings.push(m);
+    assets.forEach(function (a) {
+      if (meters(site.lat, site.lon, a.lat, a.lon) > JOB_RADIUS_M) {
+        if (site.wrong.indexOf(a.name) < 0) site.wrong.push(a.name);
+        return;
+      }
+      let spot = near(site.spots, a.lat, a.lon);
+      if (!spot) { spot = { lat: a.lat, lon: a.lon, names: [] }; site.spots.push(spot); }
+      if (spot.names[0] !== "Main site" && spot.names.indexOf(a.name) < 0) spot.names.push(a.name);
+    });
+  });
+  places.forEach(function (p) {
+    const site = sites.find(function (s) { return near(s.spots, p.lat, p.lon); }) || start(p.lat, p.lon, [p.name]);
+    site.places.push(p);
+  });
   return sites;
 }
 
-// points: [{ at, lat, lon, acc }] in time order. Returns, per site, the visits.
-function findVisits(points, sites, now) {
+// points: [{ at, lat, lon, acc }]. Returns the visits and gaps for each site,
+// and the stops made anywhere else.
+function analyze(points, sites, now) {
   const usable = points.filter(function (p) { return p.acc <= MAX_ACCURACY_M; })
     .sort(function (a, b) { return a.at - b.at; });
-  const visits = [];
-  let open = null;
-  let previous = null;
-  usable.forEach(function (p) {
+  const spots = [];
+  sites.forEach(function (s, i) { s.spots.forEach(function (x, k) { spots.push({ site: i, spot: k, lat: x.lat, lon: x.lon }); }); });
+  const at = usable.map(function (p) {
     let here = -1;
     let best = SITE_RADIUS_M;
-    sites.forEach(function (s, i) {
+    spots.forEach(function (s, i) {
       const d = meters(s.lat, s.lon, p.lat, p.lon);
-      if (d <= best) { best = d; here = i; }
+      if (d < best || (d === best && here < 0)) { best = d; here = i; }
     });
-    if (open && open.site !== here) {
-      open.left = p.at;
-      open = null;
-    }
+    return here;
+  });
+
+  let visits = [];
+  let open = null;
+  usable.forEach(function (p, i) {
+    const here = at[i];
+    const previous = usable[i - 1];
+    if (open && open.key !== here) { open.left = p.at; open = null; }
     if (!open && here >= 0) {
       open = {
-        site: here, arrived: p.at, lastSeen: p.at, left: null,
+        key: here, site: spots[here].site, spot: spots[here].spot, arrived: p.at, lastSeen: p.at, left: null,
         arriveUnsure: !previous || p.at - previous.at > QUIET_MIN * 60000
       };
       visits.push(open);
     }
     if (open) open.lastSeen = p.at;
-    previous = p;
   });
   visits.forEach(function (v) {
     v.leaveUnsure = v.left !== null && v.left - v.lastSeen > QUIET_MIN * 60000;
     v.stillThere = v.left === null && now - v.lastSeen <= QUIET_MIN * 60000;
     v.end = v.left !== null ? v.left : (v.stillThere ? now : v.lastSeen);
   });
-  return sites.map(function (s, i) {
-    const mine = visits.filter(function (v) {
-      return v.site === i && (v.stillThere || v.end - v.arrived >= MIN_VISIT_MIN * 60000);
-    });
+  visits = visits.filter(function (v) { return v.stillThere || v.end - v.arrived >= MIN_VISIT_MIN * 60000; });
+
+  const stops = findStops(usable, at, now);
+  const results = sites.map(function (s, i) {
+    const mine = visits.filter(function (v) { return v.site === i; });
     const gaps = [];
-    for (let k = 1; k < mine.length; k++) {
-      const ms = mine[k].arrived - mine[k - 1].end;
-      gaps.push({ from: mine[k - 1].end, to: mine[k].arrived, ms: ms, small: ms < SMALL_GAP_MIN * 60000 });
-    }
+    for (let k = 1; k < mine.length; k++) gaps.push(readGap(mine[k - 1], mine[k], visits, stops));
     return {
       site: s, visits: mine, gaps: gaps,
       total: mine.reduce(function (t, v) { return t + v.end - v.arrived; }, 0) +
-        gaps.reduce(function (t, g) { return t + (g.small ? g.ms : 0); }, 0)
+        gaps.reduce(function (t, g) { return t + g.counted; }, 0)
     };
   });
+
+  const first = Math.min.apply(null, visits.map(function (v) { return v.arrived; }));
+  const last = Math.max.apply(null, visits.map(function (v) { return v.arrived; }));
+  stops.forEach(function (x) {
+    x.between = x.arrived > first && x.arrived < last;
+    x.gap = "";
+    results.forEach(function (r) {
+      r.gaps.forEach(function (g) {
+        if (g.kind !== "other" && x.arrived >= g.from && x.end <= g.to) x.gap = g.kind;
+      });
+    });
+  });
+  return { results: results, stops: stops };
+}
+
+// The time between two visits on the same job.
+//   small  under 10 minutes: counts
+//   drive  from one spot of the job to another: the driving counts, a real stop on the way is asked about
+//   other  went to another job or place in between: doesn't count
+//   ask    left and came back to the same spot: ask
+function readGap(a, b, visits, stops) {
+  const g = { from: a.end, to: b.arrived, ms: b.arrived - a.end, counted: 0, stopped: 0 };
+  const elsewhere = visits.some(function (v) { return v.site !== a.site && v.arrived >= g.from && v.arrived < g.to; });
+  if (elsewhere) {
+    g.kind = "other";
+  } else if (a.spot !== b.spot) {
+    g.kind = "drive";
+    stops.forEach(function (x) {
+      const ms = Math.min(x.end, g.to) - Math.max(x.arrived, g.from);
+      if (ms >= SMALL_GAP_MIN * 60000) g.stopped += ms;
+    });
+    g.counted = g.ms - g.stopped;
+  } else if (g.ms < SMALL_GAP_MIN * 60000) {
+    g.kind = "small";
+    g.counted = g.ms;
+  } else {
+    g.kind = "ask";
+  }
+  return g;
 }
 
 // Stops anywhere that isn't a job or a test place: lunch, a parts store.
 // A parked phone sends almost nothing, so a stop can be a single point
 // followed by a silence. It only counts when driving on to the next point
 // can't explain the silence.
-function findStops(points, sites, results, now) {
-  const usable = points.filter(function (p) { return p.acc <= MAX_ACCURACY_M; })
-    .sort(function (a, b) { return a.at - b.at; });
-  const atSite = usable.map(function (p) {
-    return sites.some(function (s) { return meters(s.lat, s.lon, p.lat, p.lon) <= SITE_RADIUS_M; });
-  });
-  const visits = [];
-  const gaps = [];
-  results.forEach(function (r) { visits.push.apply(visits, r.visits); gaps.push.apply(gaps, r.gaps); });
-  const first = Math.min.apply(null, visits.map(function (v) { return v.arrived; }));
-  const last = Math.max.apply(null, visits.map(function (v) { return v.arrived; }));
+function findStops(usable, at, now) {
   const stops = [];
   let i = 0;
   while (i < usable.length) {
-    if (atSite[i]) { i++; continue; }
+    if (at[i] >= 0) { i++; continue; }
     const a = usable[i];
     let j = i;
-    while (j + 1 < usable.length && !atSite[j + 1] &&
+    while (j + 1 < usable.length && at[j + 1] < 0 &&
       meters(a.lat, a.lon, usable[j + 1].lat, usable[j + 1].lon) <= STOP_RADIUS_M) j++;
     const seen = usable[j];
     const next = usable[j + 1];
@@ -196,9 +258,7 @@ function findStops(points, sites, results, now) {
     if (Math.max(seen.at - a.at, end - drive - a.at) >= MIN_VISIT_MIN * 60000) {
       stops.push({
         lat: seen.lat, lon: seen.lon, arrived: a.at, lastSeen: seen.at, end: end, stillThere: stillThere,
-        left: next ? next.at : null, leaveUnsure: !!next && next.at - seen.at > QUIET_MIN * 60000,
-        inGap: gaps.some(function (g) { return a.at >= g.from && end <= g.to; }),
-        between: a.at > first && a.at < last
+        left: next ? next.at : null, leaveUnsure: !!next && next.at - seen.at > QUIET_MIN * 60000
       });
       i = j + 1;
     } else {
@@ -327,11 +387,21 @@ function pickMeetings(rows, start, end) {
     const lat = coordinate(r.Lat);
     const lon = coordinate(r.Lon);
     return {
-      title: r.Event_Title || "Meeting", deal: r.What_Id.name || "",
+      title: r.Event_Title || "Meeting", deal: r.What_Id.name || "", dealId: String(r.What_Id.id || ""), assets: [],
       start: Date.parse(r.Start_DateTime), end: Date.parse(r.End_DateTime),
       lat: lon === null ? null : lat, lon: lat === null ? null : lon
     };
   }).sort(function (a, b) { return a.start - b.start; });
+}
+
+async function zohoGet(pathAndQuery) {
+  const res = await request({
+    hostname: "www.zohoapis.com", method: "GET", path: "/crm/v3/" + pathAndQuery,
+    headers: { Authorization: "Zoho-oauthtoken " + await zohoToken() }
+  });
+  if (res.status === 204) return [];
+  if (res.status !== 200) throw new Error("Zoho answered with error " + res.status);
+  return JSON.parse(res.body).data || [];
 }
 
 async function zohoMeetings(ownerId, day) {
@@ -339,15 +409,37 @@ async function zohoMeetings(ownerId, day) {
   const end = dayStart(shiftDay(day, 1));
   function iso(ms) { return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "+00:00"); }
   const criteria = "((Owner:equals:" + ownerId + ")and(Start_DateTime:between:" + iso(start - 7 * 86400000) + "," + iso(end) + "))";
-  const res = await request({
-    hostname: "www.zohoapis.com", method: "GET",
-    path: "/crm/v3/Events/search?per_page=200&criteria=" + encodeURIComponent(criteria) +
-      "&fields=" + encodeURIComponent("Event_Title,Start_DateTime,End_DateTime,What_Id,Lat,Lon"),
-    headers: { Authorization: "Zoho-oauthtoken " + await zohoToken() }
-  });
-  if (res.status === 204) return [];
-  if (res.status !== 200) throw new Error("Zoho answered with error " + res.status);
-  return pickMeetings(JSON.parse(res.body).data || [], start, end);
+  return pickMeetings(await zohoGet("Events/search?per_page=200&criteria=" + encodeURIComponent(criteria) +
+    "&fields=" + encodeURIComponent("Event_Title,Start_DateTime,End_DateTime,What_Id,Lat,Lon")), start, end);
+}
+
+// "44.98, -93.27" typed in an asset's Location Coordinates. Some hold an
+// address or "1" instead; those are left out.
+function readCoordinates(text) {
+  const n = String(text || "").match(/-?\d+\.\d+/g) || [];
+  const lat = Number(n[0]);
+  const lon = Number(n[1]);
+  return n.length === 2 && lat > 24 && lat < 50 && lon > -125 && lon < -65 ? { lat: lat, lon: lon } : null;
+}
+
+// Adds to each meeting the deal's assets that have their own coordinates.
+async function addRemoteSites(meetings, get) {
+  const ids = Array.from(new Set(meetings.map(function (m) { return m.dealId; }))).filter(function (id) { return /^\d+$/.test(id); });
+  await Promise.all(ids.map(async function (id) {
+    const deal = (await get("Deals/" + id + "?fields=Assets_and_Checklist"))[0] || {};
+    const assetIds = Array.from(new Set((deal.Assets_and_Checklist || []).map(function (r) {
+      return r.Assets && String(r.Assets.id || "");
+    }).filter(function (x) { return /^\d+$/.test(x || ""); })));
+    let assets = [];
+    for (let i = 0; i < assetIds.length; i += 100) {
+      assets = assets.concat(await get("Equipments?ids=" + assetIds.slice(i, i + 100).join(",") + "&fields=Name,Location_Coordinates"));
+    }
+    const found = assets.map(function (a) {
+      const c = readCoordinates(a.Location_Coordinates);
+      return c && { name: String(a.Name || "Asset").replace(/\s+/g, " ").slice(0, 48).trim(), lat: c.lat, lon: c.lon };
+    }).filter(Boolean);
+    meetings.forEach(function (m) { if (m.dealId === id) m.assets = found; });
+  }));
 }
 
 // ---------- the page ----------
@@ -367,10 +459,19 @@ function siteHtml(r, now) {
   s.places.forEach(function (p) {
     h += "<h2>" + esc(p.name) + "</h2><p class=sub>Test place <button class=link data-remove=\"" + esc(p.key) + "\">Remove</button></p>";
   });
+  if (s.spots.length > 1) h += "<p class=sub>This job has " + s.spots.length + " sites. Being at any of them counts.</p>";
+  if (s.wrong.length) {
+    h += "<p class=sub><b>Check the coordinates in Zoho.</b> More than 30 miles from the main site, so not used: " + esc(s.wrong.join("; ")) + "</p>";
+  }
   if (!r.visits.length) return h + "<p>Not there this day, as far as the phone shows.</p></section>";
+  function spotName(k) {
+    const names = s.spots[k].names;
+    return names.length ? names[0] + (names.length > 1 ? " and " + (names.length - 1) + " more" : "") : "Site " + (k + 1);
+  }
   h += "<table>";
   r.visits.forEach(function (v, i) {
     h += "<tr><th>Arrived</th><td>" + clock(v.arrived) +
+      (s.spots.length > 1 ? "<small>" + esc(spotName(v.spot)) + "</small>" : "") +
       (v.arriveUnsure ? "<small>or earlier. The phone was quiet before this.</small>" : "") + "</td></tr>";
     if (v.left !== null) {
       h += "<tr><th>Left</th><td>" + clock(v.left) +
@@ -382,11 +483,24 @@ function siteHtml(r, now) {
     }
     const g = r.gaps[i];
     if (g) {
-      h += "<tr class=gap><th>Away</th><td>" + length(g.ms) + "<small>" +
-        (g.small ? "Under " + SMALL_GAP_MIN + " min, so it counts." : "Would be asked: lunch, for this job, or other?") + "</small></td></tr>";
+      h += "<tr class=gap><th>" + (g.kind === "drive" ? "Driving" : "Away") + "</th><td>" + length(g.kind === "drive" ? g.counted : g.ms) + "<small>" + ({
+        small: "Under " + SMALL_GAP_MIN + " min, so it counts.",
+        drive: "Between two sites on this job, so it counts." + (g.stopped ? " It would ask about the " + length(g.stopped) + " stop on the way." : ""),
+        other: "Went to another job or place in between, so it doesn't count.",
+        ask: "Would be asked: lunch, for this job, or other?"
+      })[g.kind] + "</small></td></tr>";
     }
   });
-  return h + "<tr class=total><th>On site</th><td>" + length(r.total) + "</td></tr></table></section>";
+  h += "<tr class=total><th>" + (s.spots.length > 1 ? "On the job" : "On site") + "</th><td>" + length(r.total) + "</td></tr>";
+  const bySpot = s.spots.map(function (x, k) {
+    return r.visits.reduce(function (t, v) { return t + (v.spot === k ? v.end - v.arrived : 0); }, 0);
+  });
+  if (bySpot.filter(Boolean).length > 1) {
+    bySpot.forEach(function (ms, k) {
+      if (ms) h += "<tr><th></th><td><small>" + esc(spotName(k)) + ": " + length(ms) + "</small></td></tr>";
+    });
+  }
+  return h + "</table></section>";
 }
 
 function stopsHtml(stops) {
@@ -396,7 +510,7 @@ function stopsHtml(stops) {
     h += "<tr class=stop><th>Stop " + (i + 1) + "</th><td>" + clock(s.arrived) + " to " +
       (s.stillThere ? "now" : s.left === null ? "not recorded" : clock(s.left)) + " (" + length(s.end - s.arrived) + ")<small>" +
       (s.leaveUnsure ? "Left as early as " + clock(s.lastSeen) + ". The phone was quiet in between. " : "") +
-      (s.inGap ? "Part of the Away time above." : s.between ? "Between two places, so it would ask about this." : "Before the first place or after the last, so it wouldn't ask.") +
+      (s.gap === "drive" ? "On the way between two sites on one job. " + (s.end - s.arrived >= SMALL_GAP_MIN * 60000 ? "It would ask about this." : "Under " + SMALL_GAP_MIN + " min, so it counts.") : s.gap ? "Part of the Away time above." : s.between ? "Between two places, so it would ask about this." : "Before the first place or after the last, so it wouldn't ask.") +
       "</small><a target=_blank rel=\"noopener noreferrer\" href=\"https://www.google.com/maps?q=" + s.lat + "," + s.lon + "\">Map</a> " +
       "<button class=link data-lat=\"" + s.lat + "\" data-lon=\"" + s.lon + "\">Name this place</button></td></tr>";
   });
@@ -418,14 +532,17 @@ function pageHtml(o) {
   let h = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">" +
     "<meta name=robots content=noindex><title>Time log</title><style>" +
     "*{box-sizing:border-box}body{margin:0 auto;max-width:560px;padding:16px;font:17px/1.45 system-ui,sans-serif;color:#17212b;background:#f3f5f7}" +
-    "h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}p{margin:6px 0}nav{display:flex;justify-content:space-between;margin:12px 0}" +
-    "a{color:#0b5cad}nav a,button,.btn{display:inline-block;min-height:44px;padding:10px 14px;border:1px solid #9fb0c0;border-radius:8px;background:#fff;color:#0b5cad;font:inherit;text-decoration:none}" +
+    "h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}p{margin:6px 0}nav{display:flex;justify-content:space-between;gap:8px;margin:12px 0}" +
+    "a{color:#0b5cad}nav a,.pick,button,.btn{display:inline-block;min-height:44px;padding:10px 14px;border:1px solid #9fb0c0;border-radius:8px;background:#fff;color:#0b5cad;font:inherit;text-decoration:none}" +
     "section,.box{background:#fff;border-radius:10px;padding:14px;margin:12px 0}.sub{color:#52616f;font-size:15px}.warn{background:#fff1d6}" +
     "table{width:100%;border-collapse:collapse}th{width:92px;text-align:left;font-weight:400;color:#52616f;vertical-align:top;padding:7px 0}td{padding:7px 0;font-weight:600}" +
-    "small{display:block;font-weight:400;color:#52616f;font-size:14px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
+    "small{display:block;font-weight:400;color:#52616f;font-size:14px}.pick{position:relative;cursor:pointer;white-space:nowrap}.pick svg{vertical-align:-3px}.pick:focus-within{outline:3px solid #0b5cad;outline-offset:2px}" +
+    "#pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}nav a,.pick{white-space:nowrap;padding:10px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
     "button.link{border:0;padding:0 6px;min-height:0;text-decoration:underline;background:none}summary{padding:10px 0;cursor:pointer}" +
     "</style></head><body><h1>Time log: " + esc(PEOPLE[o.user].name) + "</h1><p>" + dayName(o.day) + "</p>";
   h += "<nav><a href=\"?day=" + shiftDay(o.day, -1) + "\">Day before</a>" +
+    "<label class=pick><svg width=18 height=18 viewBox=\"0 0 18 18\" fill=none stroke=currentColor stroke-width=1.6 aria-hidden=true><rect x=2 y=3.5 width=14 height=12.5 rx=2 /><path d=\"M2 7.5h14M6 1.5v4M12 1.5v4\"/></svg> " +
+    shortDay(o.day) + "<input type=date id=pick aria-label=\"Pick a day\" value=\"" + o.day + "\" min=\"" + shiftDay(today, -KEEP_DAYS) + "\" max=\"" + today + "\"></label>" +
     (o.day < today ? "<a href=\"?day=" + shiftDay(o.day, 1) + "\">Day after</a>" : "<a href=\"?\">Refresh</a>") + "</nav>";
   if (!o.contact) {
     h += "<div class=\"box warn\">The phone hasn't checked in yet.</div>";
@@ -435,9 +552,10 @@ function pageHtml(o) {
       (o.contact.saved ? "" : " That was outside work hours, so its location was not saved.") + "</div>";
   }
   if (o.zohoError) h += "<div class=\"box warn\">Couldn't read the Zoho meetings: " + esc(o.zohoError) + ". Refresh to try again.</div>";
+  if (o.assetError) h += "<div class=\"box warn\">Couldn't read the assets on the deal, so remote sites are missing: " + esc(o.assetError) + ". Refresh to try again.</div>";
   o.results.forEach(function (r) { h += siteHtml(r, o.now); });
   h += stopsHtml(o.stops || []);
-  o.meetings.filter(function (m) { return m.lat === null; }).forEach(function (m) {
+  o.meetings.filter(function (m) { return m.lat === null && !m.assets.length; }).forEach(function (m) {
     h += "<section><h2>" + esc(m.title.split(" - ")[0]) + "</h2><p class=sub>" + esc(m.deal) +
       "</p><p>This meeting has no map location in Zoho, so it can't be matched.</p></section>";
   });
@@ -453,11 +571,12 @@ function pageHtml(o) {
   h += "<p class=sub>Log only. Nothing here is written to Zoho and no one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, and deleted after " + KEEP_DAYS + " days.</p>";
   return h + "<script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg');" +
-    "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.'})}" +
+    "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.';alert('That did not save. Try again.');document.querySelectorAll('[data-remove]').forEach(function(b){b.textContent='Remove'})})}" +
+    "var pick=document.getElementById('pick');pick.onclick=function(){try{pick.showPicker()}catch(e){}};pick.onchange=function(){if(pick.value&&pick.checkValidity())location.search='?day='+pick.value};" +
     "document.getElementById('mark').onclick=function(){var n=prompt('Name this place','Shop');if(!n)return;msg.textContent='Finding where you are...';" +
     "navigator.geolocation.getCurrentPosition(function(p){send({action:'add_place',name:n,lat:p.coords.latitude,lon:p.coords.longitude})},function(){msg.textContent='The browser could not get your location. Allow location for this page and try again.'},{enableHighAccuracy:true,timeout:20000})};" +
     "document.querySelectorAll('[data-lat]').forEach(function(b){b.onclick=function(){var n=prompt('Name this place','');if(n)send({action:'add_place',name:n,lat:Number(b.dataset.lat),lon:Number(b.dataset.lon)})}});" +
-    "document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){send({action:'remove_place',key:b.dataset.remove})}});" +
+    "document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){b.textContent='Removing...';send({action:'remove_place',key:b.dataset.remove})}});" +
     "</script></body></html>";
 }
 
@@ -480,6 +599,22 @@ function signIn(event) {
   return Object.prototype.hasOwnProperty.call(PEOPLE, user) ? { user: user, password: password } : null;
 }
 
+// Netlify can keep listing a deleted entry for up to 60 seconds. The browser
+// remembers what was just removed (a short code, not the place) so the page
+// doesn't show it again meanwhile.
+function placeCode(key) {
+  return crypto.createHash("sha256").update(String(key)).digest("hex").slice(0, 16);
+}
+
+function justRemoved(event) {
+  const m = /(?:^|;\s*)tt_removed=([0-9a-f.]*)/.exec((event.headers && event.headers.cookie) || "");
+  return m ? m[1].split(".").filter(Boolean) : [];
+}
+
+function rememberRemoved(codes) {
+  return { "Set-Cookie": "tt_removed=" + codes.slice(-20).join(".") + "; Max-Age=120; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict" };
+}
+
 function answer(status, type, body, more) {
   return {
     statusCode: status, body: body,
@@ -496,18 +631,20 @@ async function showPage(store, who, event, now) {
   await Promise.all(allPoints.filter(function (k) { return k.split("/")[2] < oldest; }).map(function (k) { return store.delete(k); }));
   const points = allPoints.filter(function (k) { return k.split("/")[2] === day; }).map(readPointKey).filter(Boolean)
     .sort(function (a, b) { return a.at - b.at; });
-  const places = await readPlaces(store, who.user);
+  const removed = justRemoved(event);
+  const places = (await readPlaces(store, who.user)).filter(function (p) { return removed.indexOf(placeCode(p.key)) < 0; });
   const contact = await store.get("contact/" + who.user);
   let meetings = [];
   let zohoError = "";
   try { meetings = await zohoMeetings(PEOPLE[who.user].id, day); } catch (e) { zohoError = e.message; }
-  const sites = buildSites(meetings, places);
-  const results = findVisits(points, sites, now);
+  let assetError = "";
+  try { await addRemoteSites(meetings, zohoGet); } catch (e) { assetError = e.message; }
+  const found = analyze(points, buildSites(meetings, places), now);
   const nonce = crypto.randomBytes(16).toString("base64");
   return answer(200, "text/html; charset=utf-8", pageHtml({
     user: who.user, day: day, now: now, nonce: nonce, points: points, meetings: meetings, zohoError: zohoError,
     contact: contact ? JSON.parse(contact) : null,
-    results: results, stops: findStops(points, sites, results, now),
+    assetError: assetError, results: found.results, stops: found.stops,
     setup: setupLink(who.user, who.password, event.headers.host)
   }), {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
@@ -532,12 +669,13 @@ async function handler(event) {
     if (msg.action === "add_place") {
       const name = String(msg.name || "").trim().slice(0, 40);
       if (!name || typeof msg.lat !== "number" || typeof msg.lon !== "number") return answer(400, "text/plain", "Bad place.");
-      await store.set("place/" + who.user + "/" + [msg.lat.toFixed(5), msg.lon.toFixed(5), Buffer.from(name).toString("hex")].join("_"), "1");
-      return answer(200, "application/json", "{\"ok\":true}");
+      const key = "place/" + who.user + "/" + [msg.lat.toFixed(5), msg.lon.toFixed(5), Buffer.from(name).toString("hex")].join("_");
+      await store.set(key, "1");
+      return answer(200, "application/json", "{\"ok\":true}", rememberRemoved(justRemoved(event).filter(function (c) { return c !== placeCode(key); })));
     }
     if (msg.action === "remove_place" && String(msg.key).indexOf("place/" + who.user + "/") === 0) {
       await store.delete(msg.key);
-      return answer(200, "application/json", "{\"ok\":true}");
+      return answer(200, "application/json", "{\"ok\":true}", rememberRemoved(justRemoved(event).concat(placeCode(msg.key))));
     }
     return answer(400, "text/plain", "Unknown action.");
   }
@@ -549,6 +687,6 @@ async function handler(event) {
 exports.handler = handler;
 exports._test = {
   local: local, dayStart: dayStart, shiftDay: shiftDay, isWorkTime: isWorkTime, meters: meters, buildSites: buildSites,
-  findVisits: findVisits, findStops: findStops, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
+  analyze: analyze, readCoordinates: readCoordinates, addRemoteSites: addRemoteSites, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
   pointKey: pointKey, readPointKey: readPointKey, setupLink: setupLink, pageHtml: pageHtml
 };
