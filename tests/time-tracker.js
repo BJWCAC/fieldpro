@@ -350,6 +350,59 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const r = await call("POST", { headers: h, body: JSON.stringify({ action: "wait_save", deal: "1", reason: 0 }) });
     assert.strictEqual(r.statusCode, 400); assert.strictEqual(r.body, "Fill in both times.");
   });
+  const tracker = function () {
+    const store = t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "tt5-")));
+    return { store: store,
+      // sends one location; true when it was saved
+      send: async function (ms, meetingsFor, north, late) {
+        const before = (await store.list({ prefix: "point/" })).blobs.length;
+        await t.saveLocation(store, "brad", { lat: 45 + (north || 0) / 111195, lon: -93, acc: 10, tst: ms / 1000 }, late || ms, meetingsFor);
+        return (await store.list({ prefix: "point/" })).blobs.length > before;
+      } };
+  };
+  const SAT = 5 * 86400000; // Saturday, January 2
+  const meet = function (a, b) { return [{ start: a, end: b, lat: 45, lon: -93 }]; };
+  await test("a Saturday meeting turns tracking on 2 hours before and off 2 hours after", async function () {
+    const x = tracker(); let asked = 0;
+    const plan = async function (day) { asked++; assert.strictEqual(day, "2027-01-02"); return meet(at(9) + SAT, at(11) + SAT); };
+    assert(!(await x.send(at(6, 50) + SAT, plan, FAR))); assert(await x.send(at(7, 5) + SAT, plan, FAR));
+    assert(await x.send(at(12, 50) + SAT, plan, FAR)); assert(!(await x.send(at(13, 10) + SAT, plan, FAR)));
+    assert(asked <= 4);
+    assert(!(await tracker().send(at(10) + SAT, async function () { return []; }))); // nothing on the calendar
+  });
+  await test("running late: still on site and leaving are saved, the evening after is not", async function () {
+    const x = tracker();
+    const plan = async function () { return meet(at(13), at(16)); }; // Monday, hours end at 7 PM
+    assert(await x.send(at(19, 30), plan)); assert(await x.send(at(20, 45), plan));
+    assert(await x.send(at(20, 50), plan, 900)); assert(await x.send(at(21, 10), plan, FAR));
+    assert(!(await x.send(at(21, 30), plan, FAR * 2))); assert(!(await x.send(at(22), plan, FAR * 2)));
+  });
+  await test("meetings are read at most every 30 minutes, and Zoho being down keeps the last plan", async function () {
+    const x = tracker(); let asked = 0; let down = false;
+    const plan = async function () { asked++; if (down) throw new Error("down"); return meet(at(9) + SAT, at(17) + SAT); };
+    for (let i = 0; i < 25; i++) await x.send(at(9, i) + SAT, plan);
+    assert.strictEqual(asked, 1);
+    down = true; assert(await x.send(at(10) + SAT, plan)); assert.strictEqual(asked, 2);
+    const y = tracker(); assert(!(await y.send(at(9) + SAT, plan))); down = false; assert(await y.send(at(9, 1) + SAT, plan));
+  });
+  await test("an all-day entry counts work hours, not the night; a late delivery uses its own day", async function () {
+    const x = tracker();
+    const plan = async function (day) { return day === "2027-01-02" ? meet(at(0) + SAT, at(24) + SAT) : []; };
+    assert(await x.send(at(8) + SAT, plan, FAR)); assert(!(await x.send(at(21) + SAT, plan, FAR)));
+    assert(await x.send(at(9) + SAT, plan, FAR, at(9) + SAT + 86400000));
+  });
+  await test("I'm working now: on, off, and off by itself after 12 hours", async function () {
+    const x = tracker(); const recent = [];
+    const none = async function () { return []; };
+    const go = function (action, ms) { return t.shiftAction(x.store, "brad", { action: action }, ms, recent); };
+    await go("shift_stop", at(19, 50)); assert.strictEqual(recent.length, 0);
+    await go("shift_start", at(20)); await go("shift_start", at(20, 1)); assert.strictEqual(recent.length, 1);
+    assert(!(await x.send(at(19, 55), none))); assert(await x.send(at(20, 5), none)); assert(await x.send(at(23), none));
+    await go("shift_stop", at(23, 30)); assert(!(await x.send(at(23, 40), none)));
+    await go("shift_start", at(10) + SAT); assert(await x.send(at(21, 50) + SAT, none)); assert(!(await x.send(at(22, 10) + SAT, none)));
+    assert.strictEqual(t.runningShift(await t.readShifts(x.store, "brad"), at(22, 10) + SAT), undefined);
+    assert(t.runningShift(await t.readShifts(t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "tt6-"))), "brad", [[at(20), at(20), 0].join("_")]), at(20, 1)));
+  });
   await test("setup link holds what the app needs", function () {
     const c = JSON.parse(Buffer.from(decodeURIComponent(t.setupLink("brad", "pw", "example.test").split("inline=")[1]), "base64").toString());
     assert.strictEqual(c._type, "configuration"); assert.strictEqual(c.mode, 3); assert.strictEqual(c.monitoring, 1);
