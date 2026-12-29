@@ -252,6 +252,20 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert.strictEqual(d.pins.filter(function (p) { return p.kind === "none"; }).length, 2);
     assert.strictEqual(d.path.length, pts.length);
   });
+  await test("a saved place shows only on days it was visited; a job always shows", function () {
+    const gym = { key: "place/brad/g", name: "Gym", lat: 45.2, lon: -93 };
+    const view = function (pts) {
+      const r = t.analyze(pts, t.buildSites([job()], [gym]), at(20));
+      const h = t.pageHtml({ user: "brad", day: DAY, now: at(20), nonce: "n", points: pts, meetings: [job()], contact: null, setup: "x", results: r.results, stops: r.stops });
+      return { map: t.mapData(r.results, r.stops, pts).pins, gym: h.indexOf("<h2>Gym</h2>") > 0, city: h.indexOf("<h2>City</h2>") > 0, saved: h.indexOf("Saved places (1)") > 0 };
+    };
+    const no = view([point(9, 0, -FAR * 4), point(9, 30, -FAR * 4)]);
+    assert(!no.gym); assert(no.city); assert(no.saved);
+    assert.strictEqual(no.map.filter(function (p) { return p.kind === "place"; }).length, 0);
+    assert.strictEqual(no.map.filter(function (p) { return p.kind === "none"; }).length, 3); // the job's three sites, not the gym
+    const yes = view([point(9, 0, 22239), point(9, 30, 22239)]);
+    assert(yes.gym); assert.strictEqual(yes.map.filter(function (p) { return p.name === "Gym"; }).length, 1);
+  });
   await test("setup link holds what the app needs", function () {
     const c = JSON.parse(Buffer.from(decodeURIComponent(t.setupLink("brad", "pw", "example.test").split("inline=")[1]), "base64").toString());
     assert.strictEqual(c._type, "configuration"); assert.strictEqual(c.mode, 3); assert.strictEqual(c.monitoring, 1);

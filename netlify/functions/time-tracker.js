@@ -563,7 +563,7 @@ function mapData(results, stops, points) {
       const name = s.spots.length > 1 && x.names.length ? title + ": " + x.names[0] : title;
       const mine = r.visits.filter(function (v) { return v.spot === k; });
       mine.forEach(function (v) { events.push({ v: v, kind: kind, name: name, lat: x.lat, lon: x.lon }); });
-      if (!mine.length) pins.push({ kind: "none", label: "", name: name, lat: x.lat, lon: x.lon, times: ["Not there this day"] });
+      if (!mine.length && kind === "job") pins.push({ kind: "none", label: "", name: name, lat: x.lat, lon: x.lon, times: ["Not there this day"] });
     });
   });
   stops.forEach(function (x) { events.push({ v: x, kind: "stop", name: "Other stop", lat: x.lat, lon: x.lon }); });
@@ -634,14 +634,25 @@ function pageHtml(o) {
   if (o.assetError) h += "<div class=\"box warn\">Couldn't read the assets on the deal, so remote sites are missing: " + esc(o.assetError) + ". Refresh to try again.</div>";
   h += "<div class=tabs><button id=tablist aria-pressed=true>List</button><button id=tabmap aria-pressed=false>Map</button></div><div id=mapview hidden>" +
     mapHtml(mapData(o.results, o.stops || [], o.points)) + "</div><div id=listview>";
-  o.results.forEach(function (r) { h += siteHtml(r, o.now); });
+  // A saved place only shows on days it was visited. A job shows either way.
+  const shown = o.results.filter(function (r) { return r.site.meetings.length || r.visits.length; });
+  shown.forEach(function (r) { h += siteHtml(r, o.now); });
   h += stopsHtml(o.stops || []);
   o.meetings.filter(function (m) { return m.lat === null && !m.assets.length; }).forEach(function (m) {
     h += "<section><h2>" + esc(m.title.split(" - ")[0]) + "</h2><p class=sub>" + esc(m.deal) +
       "</p><p>This meeting has no map location in Zoho, so it can't be matched.</p></section>";
   });
-  if (!o.results.length && !o.meetings.length && !o.zohoError) h += "<div class=box>No customer meetings or test places for this day.</div>";
+  if (!shown.length && !o.meetings.length && !(o.stops || []).length && !o.zohoError) h += "<div class=box>No customer meetings or stops for this day.</div>";
   h += "</div><div class=box><button id=mark>Add where I am now as a test place</button><p id=msg class=sub>Good for trying it at the shop or a lunch spot.</p></div>";
+  const saved = [];
+  o.results.forEach(function (r) { saved.push.apply(saved, r.site.places); });
+  if (saved.length) {
+    h += "<details><summary>Saved places (" + saved.length + ")</summary><p class=sub>These only show on days you stopped there.</p>";
+    saved.forEach(function (p) {
+      h += "<p>" + esc(p.name) + " <button class=link data-remove=\"" + esc(p.key) + "\">Remove</button></p>";
+    });
+    h += "</details>";
+  }
   h += "<details><summary>Every location saved this day (" + o.points.length + ")</summary><table>";
   o.points.forEach(function (p) {
     h += "<tr><th>" + clock(p.at) + "</th><td><a target=_blank rel=\"noopener noreferrer\" href=\"https://www.google.com/maps?q=" + p.lat + "," + p.lon + "\">Map</a>" +
