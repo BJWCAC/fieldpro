@@ -266,6 +266,48 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const yes = view([point(9, 0, 22239), point(9, 30, 22239)]);
     assert(yes.gym); assert.strictEqual(yes.map.filter(function (p) { return p.name === "Gym"; }).length, 1);
   });
+  await test("local times: winter, summer and clock-change days", function () {
+    assert.strictEqual(t.localTime(DAY, "10:05"), at(10, 5)); assert.strictEqual(t.hourMinute(at(10, 5)), "10:05");
+    assert.strictEqual(new Date(t.localTime("2027-03-14", "10:00")).toISOString(), "2027-03-14T15:00:00.000Z");
+    assert.strictEqual(new Date(t.localTime("2026-11-01", "10:00")).toISOString(), "2026-11-01T16:00:00.000Z");
+  });
+  await test("waiting: start, stop, add, fix, remove", async function () {
+    const store = t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "tt3-")));
+    const go = function (m, h, mi) { return t.waitAction(store, "brad", m, at(h, mi)); };
+    const all = function () { return t.readWaits(store, "brad", DAY); };
+    assert.strictEqual(await go({ action: "wait_start", deal: "1", reason: "0" }, 9, 30), "");
+    let w = await all(); assert.strictEqual(w.length, 1); assert.strictEqual(w[0].end, 0);
+    assert.strictEqual(await go({ action: "wait_start", deal: "1", reason: 1 }, 10, 0), ""); // a new reason ends the first
+    w = await all(); assert.deepStrictEqual(w.map(function (x) { return x.end; }), [at(10), 0]);
+    assert.strictEqual(await go({ action: "wait_stop", id: w[1].id }, 10, 40), "");
+    assert.strictEqual(await go({ action: "wait_stop", id: w[1].id }, 11, 0), ""); // a second tap changes nothing
+    w = await all(); assert.strictEqual(w[1].end, at(10, 40));
+    assert.strictEqual(await go({ action: "wait_save", id: w[1].id, deal: "1", reason: 1, from: "10:00", to: "10:50" }, 11, 1), "");
+    assert.strictEqual(await go({ action: "wait_save", deal: "1", reason: 5, from: "08:00", to: "08:20" }, 11, 2), "");
+    w = await all(); assert.strictEqual(w.length, 3); assert.strictEqual(w[2].end, at(10, 50)); assert.strictEqual(w[0].start, at(8));
+    assert.strictEqual(await go({ action: "wait_remove", id: w[0].id }, 11, 3), ""); assert.strictEqual((await all()).length, 2);
+    for (const bad of [{ from: "10:00", to: "09:00" }, { from: "10:00", to: "" }, { from: "10:00", to: "23:00" }, { from: "9", to: "10:00" }, { from: "09:00", to: "10:00", reason: 9 }, { from: "09:00", to: "10:00", deal: "a_b" }, { from: "09:00", to: "10:00", day: "2027-05-01" }]) {
+      assert.notStrictEqual(await go(Object.assign({ action: "wait_save", deal: "1", reason: 0 }, bad), 11, 5), "");
+    }
+    assert.strictEqual((await all()).length, 2);
+  });
+  await test("waiting comes out of the job time; overlaps and time away don't count twice", function () {
+    const r = run([point(8, 50, FAR), point(9, 0), point(11, 0), point(11, 2, 900), point(11, 42, 900), point(11, 45), point(13, 0), point(13, 1, 900)]);
+    const w = function (a, b) { return { start: a, end: b }; };
+    assert.strictEqual(t.waitingTime(r, [w(at(9, 30), at(10)), w(at(9, 45), at(10, 15))], at(20)), 45 * 60000);
+    assert.strictEqual(t.waitingTime(r, [w(at(10, 50), at(12))], at(20)), 27 * 60000); // 11:02 to 11:45 he was away
+    assert.strictEqual(t.waitingTime(r, [w(at(12, 50), 0)], at(20)), 11 * 60000);      // never ended: stops when he left
+    assert.strictEqual(t.waitingTime(r, [], at(20)), 0);
+  });
+  await test("waiting buttons refuse other websites", async function () {
+    const body = JSON.stringify({ action: "wait_start", deal: "1", reason: 0 });
+    assert.strictEqual((await call("POST", { body: body })).statusCode, 403);
+    const h = { host: "x", authorization: auth("brad", "made-up-password-1"), "sec-fetch-site": "same-origin" };
+    assert.strictEqual((await call("POST", { headers: h, body: body })).statusCode, 200);
+    assert((await call("GET", { headers: h })).body.indexOf("Waiting on the customer since") > 0);
+    const r = await call("POST", { headers: h, body: JSON.stringify({ action: "wait_save", deal: "1", reason: 0 }) });
+    assert.strictEqual(r.statusCode, 400); assert.strictEqual(r.body, "Fill in both times.");
+  });
   await test("setup link holds what the app needs", function () {
     const c = JSON.parse(Buffer.from(decodeURIComponent(t.setupLink("brad", "pw", "example.test").split("inline=")[1]), "base64").toString());
     assert.strictEqual(c._type, "configuration"); assert.strictEqual(c.mode, 3); assert.strictEqual(c.monitoring, 1);
