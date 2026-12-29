@@ -142,11 +142,33 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const m = [job(), job()]; m.forEach(function (x) { x.assets = []; });
     await t.addRemoteSites(m, async function (p) {
       asked.push(p);
+      if (p.indexOf("Equipments/search") === 0) return [{ Account: { id: "1" }, Location_Coordinates: "45.02, -93.0" }];
       return p.indexOf("Deals/1") === 0 ? [{ Assets_and_Checklist: [{ Assets: { id: "11" } }, { Assets: { id: "12" } }, { Assets: null }] }]
         : [{ Name: "Lift  1", Location_Coordinates: "45.02, -93.0" }, { Name: "Main pump", Location_Coordinates: null }];
     });
-    assert.strictEqual(asked.length, 2); assert(asked[1].indexOf("ids=11,12&") > 0);
+    assert.strictEqual(asked.length, 3); assert(asked[1].indexOf("ids=11,12&") > 0);
     assert.deepStrictEqual(m[1].assets, [{ name: "Lift 1", lat: 45.02, lon: -93 }]);
+  });
+  await test("the shop is not a remote site: many customers at one spot", async function () {
+    const run = async function (customers) {
+      const m = [job()];
+      const asked = [];
+      await t.addRemoteSites(m, async function (p) {
+        asked.push(p);
+        if (p.indexOf("Deals/") === 0) return [{ Assets_and_Checklist: [{ Assets: { id: "11" } }, { Assets: { id: "12" } }, { Assets: { id: "13" } }] }];
+        if (p.indexOf("Equipments?") === 0) return [{ Name: "A", Location_Coordinates: "45.123451, -93.2" }, { Name: "B", Location_Coordinates: "45.123459, -93.2" }, { Name: "C", Location_Coordinates: "45.0001, -93.0" }];
+        const rows = [{ Account: null, Location_Coordinates: "45.1234, -93.2" }];
+        for (let i = 0; i < 9; i++) rows.push({ Account: { id: String(i) }, Location_Coordinates: "45.1234, " + (i < customers ? "-93.2" : "-94.9") });
+        return rows;
+      });
+      assert.strictEqual(asked.length, 3); // one check for the two assets at the same spot, none for the one at the main site
+      return { m: m[0], site: t.buildSites(m, [])[0] };
+    };
+    const shop = await run(5);
+    assert.deepStrictEqual(shop.m.assets.map(function (a) { return a.name; }), ["C"]); assert.deepStrictEqual(shop.site.own, ["A", "B"]);
+    assert.strictEqual(shop.site.spots.length, 1);
+    const real = await run(4);
+    assert.deepStrictEqual(real.site.own, []); assert.strictEqual(real.site.spots.length, 2);
   });
   await test("personal, other-day and unmapped meetings", function () {
     const row = function (o) { return Object.assign({ Event_Title: "S", What_Id: { name: "d" }, Start_DateTime: DAY + "T09:00:00-06:00", End_DateTime: DAY + "T10:00:00-06:00", Lat: "45", Lon: "-93" }, o); };

@@ -30,6 +30,8 @@ const WORK_END = 19;         // 7:00 PM
 const KEEP_DAYS = 30;
 const SITE_RADIUS_M = 275;   // about 300 yards
 const JOB_RADIUS_M = 48300;   // 30 miles: an asset farther from the main site has bad coordinates
+const OWN_RADIUS_M = 400;     // around one of CAC's own places
+const OWN_CUSTOMERS = 5;      // assets from this many customers at one spot: it's CAC's shop, not a job site
 const MAX_ACCURACY_M = 200;  // a fix rougher than this can't tell on site from off site
 const MIN_VISIT_MIN = 5;     // shorter is a drive-past
 const SMALL_GAP_MIN = 10;    // shorter counts without asking
@@ -117,7 +119,7 @@ function buildSites(meetings, places) {
     return spots.find(function (s) { return meters(s.lat, s.lon, lat, lon) <= SITE_RADIUS_M; });
   }
   function start(lat, lon, names) {
-    const site = { lat: lat, lon: lon, spots: [{ lat: lat, lon: lon, names: names }], meetings: [], places: [], wrong: [] };
+    const site = { lat: lat, lon: lon, spots: [{ lat: lat, lon: lon, names: names }], meetings: [], places: [], wrong: [], own: [] };
     sites.push(site);
     return site;
   }
@@ -129,6 +131,7 @@ function buildSites(meetings, places) {
     const site = sites.find(function (s) { return near([s], lat, lon); }) ||
       start(lat, lon, m.lat === null ? [] : ["Main site"]);
     site.meetings.push(m);
+    (m.own || []).forEach(function (n) { if (site.own.indexOf(n) < 0) site.own.push(n); });
     assets.forEach(function (a) {
       if (meters(site.lat, site.lon, a.lat, a.lon) > JOB_RADIUS_M) {
         if (site.wrong.indexOf(a.name) < 0) site.wrong.push(a.name);
@@ -422,6 +425,20 @@ function readCoordinates(text) {
   return n.length === 2 && lat > 24 && lat < 50 && lon > -125 && lon < -65 ? { lat: lat, lon: lon } : null;
 }
 
+// A unit photographed at the shop gets the shop's coordinates, and then the
+// shop looks like a remote site of that customer. The sign is many different
+// customers at one spot, so no address has to be kept in this public code.
+async function isOwnPlace(spot, get) {
+  const near = await get("Equipments/search?per_page=200&criteria=" +
+    encodeURIComponent("(Location_Coordinates:starts_with:" + spot.lat.toFixed(6).slice(0, 6) + ")") + "&fields=Account,Location_Coordinates");
+  const customers = new Set();
+  near.forEach(function (a) {
+    const c = readCoordinates(a.Location_Coordinates);
+    if (c && a.Account && meters(c.lat, c.lon, spot.lat, spot.lon) <= OWN_RADIUS_M) customers.add(String(a.Account.id));
+  });
+  return customers.size >= OWN_CUSTOMERS;
+}
+
 // Adds to each meeting the deal's assets that have their own coordinates.
 async function addRemoteSites(meetings, get) {
   const ids = Array.from(new Set(meetings.map(function (m) { return m.dealId; }))).filter(function (id) { return /^\d+$/.test(id); });
@@ -438,7 +455,20 @@ async function addRemoteSites(meetings, get) {
       const c = readCoordinates(a.Location_Coordinates);
       return c && { name: String(a.Name || "Asset").replace(/\s+/g, " ").slice(0, 48).trim(), lat: c.lat, lon: c.lon };
     }).filter(Boolean);
-    meetings.forEach(function (m) { if (m.dealId === id) m.assets = found; });
+    const main = meetings.find(function (m) { return m.dealId === id && m.lat !== null; });
+    const kept = [];
+    const own = [];
+    const checked = [];
+    for (const a of found) {
+      if (main && meters(main.lat, main.lon, a.lat, a.lon) <= SITE_RADIUS_M) { kept.push(a); continue; }
+      let spot = checked.find(function (c) { return meters(c.lat, c.lon, a.lat, a.lon) <= SITE_RADIUS_M; });
+      if (!spot) {
+        spot = { lat: a.lat, lon: a.lon, own: await isOwnPlace(a, get) };
+        checked.push(spot);
+      }
+      if (spot.own) own.push(a.name); else kept.push(a);
+    }
+    meetings.forEach(function (m) { if (m.dealId === id) { m.assets = kept; m.own = own; } });
   }));
 }
 
@@ -462,6 +492,9 @@ function siteHtml(r, now) {
   if (s.spots.length > 1) h += "<p class=sub>This job has " + s.spots.length + " sites. Being at any of them counts.</p>";
   if (s.wrong.length) {
     h += "<p class=sub><b>Check the coordinates in Zoho.</b> More than 30 miles from the main site, so not used: " + esc(s.wrong.join("; ")) + "</p>";
+  }
+  if (s.own.length) {
+    h += "<p class=sub><b>Check the coordinates in Zoho.</b> Set to a CAC location instead of the customer's, so not used: " + esc(s.own.join("; ")) + "</p>";
   }
   if (!r.visits.length) return h + "<p>Not there this day, as far as the phone shows.</p></section>";
   function spotName(k) {
