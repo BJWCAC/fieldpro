@@ -725,29 +725,43 @@ function dealPicker(meetings) {
   return "<label>Job<select name=deal>" + seen.map(function (m) { return "<option value=\"" + esc(m.dealId) + "\">" + esc(m.deal) + "</option>"; }).join("") + "</select></label>";
 }
 
-// The waiting lines and buttons under a job.
+// The waiting lines and buttons under a job. Each wait has its own form right
+// under it, so its note can't end up on another one.
 function waitHtml(r, waits, o) {
   const meetings = r.site.meetings.filter(function (m) { return m.dealId; });
   if (!meetings.length) return "";
   const today = o.day === local(o.now).day;
-  const noteBox = "<label>Notes (optional)<textarea name=note rows=3 maxlength=" + WAIT_NOTE_MAX + " placeholder=\"Who you spoke with, what wasn't ready\"></textarea></label>";
+  function noteBox(text) {
+    return "<label>Notes (optional)<textarea name=note rows=4 maxlength=" + WAIT_NOTE_MAX + " placeholder=\"Who you spoke with, what wasn't ready\">" + esc(text) + "</textarea></label>";
+  }
+  function timesForm(w) {
+    const running = w && !w.end && today;
+    return "<form class=waitform data-wait=wait_save>" + (w ? "<input type=hidden name=id value=\"" + esc(w.id) + "\"><input type=hidden name=deal value=\"" + esc(w.deal) + "\">" + noteBox(w.note) : dealPicker(meetings)) +
+      "<label>Reason<select name=reason>" + reasonOptions(w ? w.reason : 0) + "</select></label>" +
+      "<div class=two><label>From<input type=time name=from required value=\"" + (w ? hourMinute(w.start) : "") + "\"></label>" +
+      "<label>To<input type=time name=to" + (running ? "" : " required") + " value=\"" + (w && w.end ? hourMinute(w.end) : "") + "\"></label></div>" +
+      (running ? "<p class=sub>Leave To empty if you're still waiting.</p>" : "") + (w ? "" : noteBox("")) +
+      "<button class=main>" + (w ? "Save changes" : "Save waiting time") + "</button></form>";
+  }
   let h = "";
   if (waits.length) {
     h += "<h3>Waiting on the customer</h3>";
     waits.forEach(function (w) {
       const to = w.end ? clock(w.end) : today ? "now" : "never ended";
-      h += "<div class=wait><b>" + clock(w.start) + " to " + to + (w.end || today ? " (" + length((w.end || o.now) - w.start) + ")" : "") + "</b><small>" + WAIT_REASONS[w.reason] + "</small>" + (w.note ? "<p class=note>" + esc(w.note) + "</p>" : "") +
-        "<button class=link data-waitedit=\"" + esc(w.id) + "\" data-from=\"" + hourMinute(w.start) + "\" data-to=\"" + (w.end ? hourMinute(w.end) : "") + "\" data-reason=" + w.reason + " data-deal=\"" + esc(w.deal) + "\" data-note=\"" + esc(w.note) + "\">Fix or add a note</button>" +
-        "<button class=link data-waitremove=\"" + esc(w.id) + "\">Remove</button></div>";
+      h += "<div class=wait><b>" + clock(w.start) + " to " + to + (w.end || today ? " (" + length((w.end || o.now) - w.start) + ")" : "") + "</b><small>" + WAIT_REASONS[w.reason] + "</small>" +
+        (w.note ? "<p class=note>" + esc(w.note) + "</p>" : w.noteRef ? "<p class=sub>There is a note, but it hasn't loaded. Refresh in a minute.</p>" : "") +
+        "<details class=waitfix><summary>" + (w.note ? "Change the note or times" : "Add a note or fix the times") + "</summary>" + timesForm(w) +
+        "<button class=link data-waitremove=\"" + esc(w.id) + "\">Remove this wait</button></details></div>";
     });
   }
   if (today && !(o.waits || []).some(function (w) { return !w.end; })) {
-    h += "<form class=waitform data-wait=wait_start>" + dealPicker(meetings) + "<label>Why are you waiting?<select name=reason>" + reasonOptions(0) + "</select></label>" + noteBox +
+    const form = "<form class=waitform data-wait=wait_start>" + dealPicker(meetings) + "<label>Why are you waiting?<select name=reason>" + reasonOptions(0) + "</select></label>" + noteBox("") +
       "<button class=main>Start waiting on customer</button></form>";
+    // Folded once he has left, or when a wait is already listed, so it isn't mistaken for that wait's form.
+    const gone = r.visits.length && !r.visits.some(function (v) { return v.stillThere; });
+    h += gone || waits.length ? "<details class=waitnew><summary>Start a new wait</summary>" + form + "</details>" : form;
   }
-  return h + "<details class=waitadd><summary>Add waiting time I missed</summary><form class=waitform data-wait=wait_save><input type=hidden name=id>" + dealPicker(meetings) +
-    "<label>Reason<select name=reason>" + reasonOptions(0) + "</select></label><div class=two><label>From<input type=time name=from required></label><label>To<input type=time name=to required></label></div><p class=sub data-running hidden>Leave To empty if you're still waiting.</p>" + noteBox +
-    "<button class=main>Save waiting time</button></form></details>";
+  return h + "<details class=waitadd><summary>Add a wait I missed</summary>" + timesForm(null) + "</details>";
 }
 
 function siteHtml(r, o) {
@@ -972,7 +986,6 @@ function pageHtml(o) {
     "document.querySelectorAll('[data-shift]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:b.dataset.shift},b)}});" +
     "document.querySelectorAll('[data-waitstop]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:'wait_stop',id:b.dataset.waitstop},b)}});" +
     "document.querySelectorAll('[data-waitremove]').forEach(function(b){b.onclick=function(){if(confirm('Remove this waiting time?')){b.dataset.t=b.textContent;wait({action:'wait_remove',id:b.dataset.waitremove},b)}}});" +
-    "document.querySelectorAll('[data-waitedit]').forEach(function(b){b.onclick=function(){var d=b.closest('section').querySelector('.waitadd'),f=d.querySelector('form');d.open=true;d.querySelector('summary').textContent='Fix waiting time or note';f.elements.to.required=!!b.dataset.to;f.querySelector('[data-running]').hidden=!!b.dataset.to;f.elements.id.value=b.dataset.waitedit;f.elements.deal.value=b.dataset.deal;f.reason.value=b.dataset.reason;f.elements.note.value=b.dataset.note;f.from.value=b.dataset.from;f.to.value=b.dataset.to;d.scrollIntoView({block:'center'})}});" +
     "var map=null,marks=[];function el(i){return document.getElementById(i)}" +
     "function drawMap(){if(map||!el('map')||!window.L)return;var d=JSON.parse(el('mapdata').textContent);map=L.map('map',{attributionControl:true});" +
     "L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">OpenStreetMap</a> contributors'}).addTo(map);" +
