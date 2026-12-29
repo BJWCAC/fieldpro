@@ -45,6 +45,7 @@ const SMALL_GAP_MIN = 10;    // shorter counts without asking
 const STOP_RADIUS_M = 200;   // staying within this is a stop
 const DRIVE_M_PER_S = 11;    // about 25 mph: a longer silence than the drive needs means a stop
 const WAIT_INCLUDED_MIN = 15; // waiting the customer gets at no charge, per job per day (Brad, 2026-12-29)
+const LATE_TAP_MIN = 15;     // a first job picked later than this after arriving was a switch, not the start
 const QUIET_MIN = 30;        // longer without word from the phone: the time is unsure
 
 // Who may use it. "id" is the Zoho user id: a meeting's Owner is the tech.
@@ -672,22 +673,32 @@ function dealsAt(meetings) {
   return meetings.filter(function (m, i) { return m.dealId && meetings.findIndex(function (x) { return x.dealId === m.dealId; }) === i; });
 }
 
-// Splits the time on the job between the jobs at that site. Time before the
-// first one belongs to it. source says where the split comes from:
+// Splits the time on the job between the jobs at that site.
+// source says where the split comes from:
 //   one       only one job there
-//   tapped    he picked the jobs
+//   tapped    he picked the jobs. early: he was there well before the first tap,
+//             so that time goes by the calendar, or to the only other job
 //   calendar  he picked none, and the meetings follow each other in Zoho
 //   none      can't tell
 function splitJobs(result, picks) {
   const deals = dealsAt(result.site.meetings).map(function (m) { return m.dealId; });
-  let source = deals.length < 2 ? "one" : "tapped";
-  let marks = source === "one" ? [{ deal: deals[0], start: 0 }] : (picks || []).filter(function (x) { return deals.indexOf(x.deal) >= 0; });
-  if (!marks.length) {
-    const timed = result.site.meetings.filter(function (m) { return m.dealId; }).sort(function (a, b) { return a.start - b.start; });
-    const clear = timed.every(function (m, i) { return m.end - m.start < ALL_DAY_H * 3600000 && (!i || timed[i - 1].dealId === m.dealId || m.start >= timed[i - 1].end); });
+  if (deals.length < 2) return { source: "one", parts: onTheJob(result).map(function (on) { return { deal: deals[0] || "", from: on[0], to: on[1] }; }) };
+  const timed = result.site.meetings.filter(function (m) { return m.dealId; }).sort(function (a, b) { return a.start - b.start; });
+  const clear = timed.every(function (m, i) { return m.end - m.start < ALL_DAY_H * 3600000 && (!i || timed[i - 1].dealId === m.dealId || m.start >= timed[i - 1].end); });
+  const calendar = clear ? timed.map(function (m) { return { deal: m.dealId, start: minute(m.start) }; }) : [];
+  const tapped = (picks || []).filter(function (x) { return deals.indexOf(x.deal) >= 0; });
+  let source = "tapped";
+  let early = false;
+  let marks = tapped;
+  if (!tapped.length) {
     if (!clear) return { source: "none", parts: [] };
     source = "calendar";
-    marks = timed.map(function (m) { return { deal: m.dealId, start: minute(m.start) }; });
+    marks = calendar;
+  } else if (result.visits.length && tapped[0].start - result.visits[0].arrived > LATE_TAP_MIN * 60000) {
+    let before = calendar.filter(function (x) { return x.start < tapped[0].start; });
+    if (!before.length && deals.length === 2) before = [{ deal: deals.find(function (id) { return id !== tapped[0].deal; }), start: 0 }];
+    early = before.some(function (x) { return x.deal !== tapped[0].deal; });
+    marks = before.concat(tapped);
   }
   const parts = [];
   onTheJob(result).forEach(function (on) {
@@ -700,7 +711,7 @@ function splitJobs(result, picks) {
       else parts.push({ deal: m.deal, from: from, to: to });
     });
   });
-  return { source: source, parts: parts };
+  return { source: source, early: early, parts: parts };
 }
 
 // ---------- working outside the usual hours ----------
@@ -1060,6 +1071,7 @@ function jobsHtml(r, o) {
       h += "<p class=sub>No job was picked, and the meetings overlap in Zoho, so the time can't be split. Add when you started each job.</p>";
     } else {
       if (split.source === "calendar") h += "<p class=sub>No job was picked, so this goes by the meeting times in Zoho. Fix it if it's wrong.</p>";
+      if (split.early) h += "<p class=sub>You were there before the first job you picked, so the time before it went to the other job. Fix it if it's wrong.</p>";
       h += "<table>" + deals.map(function (m) {
         const mine = split.parts.filter(function (p) { return p.deal === m.dealId; });
         return "<tr><td>" + name(m.dealId) + "<small>" + (mine.length ? mine.map(function (p) { return clock(p.from) + " to " + clock(p.to); }).join(", ") + " (" + length(mine.reduce(function (t, p) { return t + p.to - p.from; }, 0)) + ")" : "No time yet") + "</small></td></tr>";
@@ -1211,7 +1223,7 @@ function sendHtml(o) {
   if (/^closed/i.test(o.stage || "")) h += "<div class=\"box warn\"><b>This deal is " + esc(o.stage) + ".</b> New lines won't be on an invoice that was already made.</div>";
   if (o.source === "none") h += "<div class=\"box warn\"><b>There are " + o.deals + " jobs at this site.</b> No job was picked, so no working line is ticked. Go back and add when you started each job, or tick the lines for this one and fix the times.</div>";
   if (o.source === "calendar") h += "<div class=\"box warn\"><b>Check these times.</b> There are " + o.deals + " jobs at this site and none was picked, so the time is split by the meeting times in Zoho.</div>";
-  if (o.source === "tapped") h += "<div class=box>There are " + o.deals + " jobs at this site. These lines are only this job, going by the jobs you picked.</div>";
+  if (o.source === "tapped") h += "<div class=box>There are " + o.deals + " jobs at this site. These lines are only this job, going by the jobs you picked." + (o.early ? " The time before your first pick went to the other job, so check it." : "") + "</div>";
   if (!o.lines.length) h += "<div class=\"box warn\">No time is on this job. If that's wrong, go back and fix when you switched jobs.</div>";
   if (o.unsure) h += "<div class=\"box warn\">The phone was quiet around when you arrived or left. Check those times.</div>";
   if (o.away) h += "<div class=box>Time away isn't in the lines: " + esc(o.away) + ". If it was for this job, change the times to cover it.</div>";
@@ -1524,7 +1536,7 @@ async function sendPlan(d, dealId, day, now, technician, call) {
   });
   const weekend = /^S/.test(local(dayStart(day)).weekday);
   return {
-    deal: dealId, dealName: deal.Deal_Name || "", stage: deal.Stage, kind: kind, price: read[1], deals: ids.length, source: split.source, lines: lines,
+    deal: dealId, dealName: deal.Deal_Name || "", stage: deal.Stage, kind: kind, price: read[1], deals: ids.length, source: split.source, early: split.early, lines: lines,
     rows: deal.Time_Tracker.filter(function (x) { return x.Start && local(Date.parse(x.Start)).day === day; }),
     unsure: r.visits.some(function (v) { return v.arriveUnsure || v.leaveUnsure || v.left === null; }),
     away: r.gaps.filter(function (g) { return g.ms > g.counted; }).map(function (g) {

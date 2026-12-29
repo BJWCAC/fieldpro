@@ -579,6 +579,9 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const tapped = t.splitJobs(r, [{ deal: "2", start: at(9, 5) }, { deal: "1", start: at(10) }, { deal: "2", start: at(12) }, { deal: "9", start: at(13) }]);
     assert.strictEqual(tapped.source, "tapped"); assert.deepStrictEqual(cut(tapped), ["2 08:50 10:00", "1 10:00 12:00", "2 12:00 14:00"]);
     const cal = t.splitJobs(r, []); assert.strictEqual(cal.source, "calendar"); assert.deepStrictEqual(cut(cal), ["1 08:50 11:30", "2 11:30 14:00"]);
+    const late = t.splitJobs(r, [{ deal: "2", start: at(11) }]); assert(late.early); assert.deepStrictEqual(cut(late), ["1 08:50 11:00", "2 11:00 14:00"]);
+    assert(!t.splitJobs(r, [{ deal: "2", start: at(9, 4) }]).early); assert(!t.splitJobs(r, [{ deal: "1", start: at(10) }]).early);
+    assert.deepStrictEqual(cut(t.splitJobs(twoJobs(null, jobAt("1", at(9), at(14)), jobAt("2", at(10), at(11))), [{ deal: "2", start: at(12) }])), ["1 08:50 12:00", "2 12:00 14:00"]);
     assert.strictEqual(t.splitJobs(twoJobs(null, jobAt("1", at(9), at(14)), jobAt("2", at(10), at(11))), []).source, "none");
     assert.strictEqual(t.splitJobs(twoJobs(null, jobAt("1", at(0), at(24)), null), []).source, "none");
     assert.deepStrictEqual(cut(t.splitJobs(morning(), [])).length, 1);
