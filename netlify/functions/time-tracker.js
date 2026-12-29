@@ -1,12 +1,13 @@
-// CapStone time tracker, stage 1: LOG ONLY.
+// CapStone time tracker.
 //
 // Receives locations from the OwnTracks phone app, matches them to that
 // person's Zoho meetings by map position, and shows arrive / leave / away
-// times on a private page. It only READS Zoho. It never writes to Zoho and it
-// never messages anyone.
+// times on a private page. It messages no one. It writes to Zoho only when
+// he reviews a job and taps Send to Zoho: new lines in the deal's Time / Parts
+// and, if he wants one, a deal note. It never changes or removes what is there.
 //
 //   POST  (JSON from OwnTracks)   save one location
-//   GET                           the private page
+//   GET                           the private page; with &send=<deal>, the review page for one job
 //   POST  (JSON with "action")    add or remove a test place, from the page
 //
 // Both the phone app and the page sign in with the same user name and
@@ -48,7 +49,7 @@ const QUIET_MIN = 30;        // longer without word from the phone: the time is 
 
 // Who may use it. "id" is the Zoho user id: a meeting's Owner is the tech.
 const PEOPLE = {
-  brad: { name: "Brad", id: "3631313000000183017", tid: "bw" }
+  brad: { name: "Brad", id: "3631313000000183017", tid: "bw", technician: "Brad White" }
 };
 
 // ---------- time ----------
@@ -246,7 +247,7 @@ function analyze(points, sites, now) {
 //   other  went to another job or place in between: doesn't count
 //   ask    left and came back to the same spot: ask
 function readGap(a, b, visits, stops) {
-  const g = { from: a.end, to: b.arrived, ms: b.arrived - a.end, counted: 0, stopped: 0 };
+  const g = { from: a.end, to: b.arrived, ms: b.arrived - a.end, counted: 0, stopped: 0, out: [] };
   const elsewhere = visits.some(function (v) { return v.site !== a.site && v.arrived >= g.from && v.arrived < g.to; });
   if (elsewhere) {
     g.kind = "other";
@@ -254,7 +255,10 @@ function readGap(a, b, visits, stops) {
     g.kind = "drive";
     stops.forEach(function (x) {
       const ms = Math.min(x.end, g.to) - Math.max(x.arrived, g.from);
-      if (ms >= SMALL_GAP_MIN * 60000) g.stopped += ms;
+      if (ms >= SMALL_GAP_MIN * 60000) {
+        g.stopped += ms;
+        g.out.push([Math.max(x.arrived, g.from), Math.min(x.end, g.to)]);
+      }
     });
     g.counted = g.ms - g.stopped;
   } else if (g.ms < SMALL_GAP_MIN * 60000) {
@@ -351,6 +355,7 @@ async function readPlaces(store, user) {
 // ---------- waiting on the customer ----------
 
 const WAIT_NOTE_MAX = 500;
+const WAIT_TEXT = "Waiting on customer: ";
 const WAIT_REASONS = ["Process not running", "Not up to temperature", "Operator not available", "Lockout or permit", "No access to the meter", "Other"];
 
 // Nothing is ever overwritten: each change is a new entry holding the whole
@@ -429,6 +434,121 @@ function waitingTime(result, waits, now, from) {
     upTo = Math.max(upTo, p[1]);
   });
   return total;
+}
+
+// ---------- lines for Time / Parts ----------
+
+function without(parts, out) {
+  out.forEach(function (o) {
+    parts = parts.reduce(function (all, p) {
+      if (o[1] <= p[0] || o[0] >= p[1]) return all.concat([p]);
+      if (o[0] > p[0]) all.push([p[0], o[0]]);
+      if (o[1] < p[1]) all.push([o[1], p[1]]);
+      return all;
+    }, []);
+  });
+  return parts;
+}
+
+// The stretches that count as job time: they add up to result.total.
+function onTheJob(result) {
+  let parts = result.visits.map(function (v) { return [v.arrived, v.end]; });
+  result.gaps.forEach(function (g) { if (g.counted) parts = parts.concat(without([[g.from, g.to]], g.out)); });
+  parts.sort(function (a, b) { return a[0] - b[0]; });
+  return parts.reduce(function (all, p) {
+    const last = all[all.length - 1];
+    if (last && p[0] <= last[1]) last[1] = Math.max(last[1], p[1]);
+    else if (p[1] > p[0]) all.push([p[0], p[1]]);
+    return all;
+  }, []);
+}
+
+// Calibrations are priced per meter and warranty work is never billed, so
+// their time goes in at $0 (Brad, 2026-12-29).
+function dealKind(type) {
+  return /^calib/i.test(type || "") ? "calibration" : /^warranty/i.test(type || "") ? "warranty" : "hourly";
+}
+
+// The lines he is offered: working and waiting, in order, never overlapping.
+// Waiting is free before the scheduled time and for the first 15 minutes after.
+function draftLines(result, waits, due, kind, now) {
+  const lines = [];
+  let free = WAIT_INCLUDED_MIN * 60000;
+  function add(from, to, wait, charge) {
+    if (to <= from) return;
+    const text = wait ? WAIT_TEXT + WAIT_REASONS[wait.reason] : kind === "calibration" ? "Calibration on site" : "On-site labor";
+    const last = lines[lines.length - 1];
+    if (last && last.to === from && last.text === text && last.charge === charge) last.to = to;
+    else lines.push({ from: from, to: to, charge: charge, text: text });
+  }
+  onTheJob(result).forEach(function (part) {
+    let at = part[0];
+    waits.forEach(function (w) {
+      const from = Math.max(w.start, at);
+      const to = Math.min(w.end || now, part[1]);
+      if (to <= from) return;
+      add(at, from, null, kind === "hourly");
+      const paid = Math.min(to, Math.max(from, due || 0) + free);
+      free -= Math.max(0, paid - Math.max(from, due || 0));
+      add(from, paid, w, false);
+      add(paid, to, w, kind !== "warranty");
+      at = to;
+    });
+    add(at, part[1], null, kind === "hourly");
+  });
+  return lines;
+}
+
+// The story behind the waiting, for a deal note.
+function draftNote(result, waits, due) {
+  if (!waits.some(function (w) { return w.note; })) return "";
+  const last = result.visits[result.visits.length - 1];
+  return [(due ? "Scheduled " + clock(due) + ". " : "") + "Arrived " + clock(result.visits[0].arrived) + ", left " + clock(last.end) + "."]
+    .concat(waits.map(function (w) {
+      return "Waited " + clock(w.start) + " to " + clock(w.end || last.end) + ": " + WAIT_REASONS[w.reason] + "." + (w.note ? "\n" + w.note : "");
+    })).join("\n");
+}
+
+function noteTitle(technician, day) {
+  return "Waiting on customer, " + shortDay(day) + ", " + day.slice(0, 4) + " (" + technician + ")";
+}
+
+// Checks what the review page sent. Returns { lines } or { problem }.
+function readLines(sent, day, now) {
+  if (!Array.isArray(sent) || !sent.length || sent.length > 30) return { problem: "Pick at least one line to send." };
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const lines = [];
+  for (const x of sent) {
+    if (!x || !time.test(x.from || "") || !time.test(x.to || "")) return { problem: "Fill in both times on every line." };
+    const from = localTime(day, x.from);
+    const to = localTime(day, x.to);
+    if (to <= from) return { problem: "A line ends before it starts: " + clock(from) + " to " + clock(to) + "." };
+    if (to > now + 60000) return { problem: "A line ends at " + clock(to) + ", which hasn't happened yet." };
+    let text = String(x.text || "").replace(/\s+/g, " ").trim().replace(/ \(no charge\)$/, "");
+    if (!text) return { problem: "Every line needs a description." };
+    if (!x.charge && text.indexOf(WAIT_TEXT) === 0) text = text.slice(0, 243) + " (no charge)";
+    lines.push({ from: from, to: to, charge: x.charge === true, text: text.slice(0, 255) });
+  }
+  lines.sort(function (a, b) { return a.from - b.from; });
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].from < lines[i - 1].to) return { problem: "Two lines overlap at " + clock(lines[i].from) + ". Fix the times first." };
+  }
+  return { lines: lines };
+}
+
+// Lines already in Zoho that hold the same minutes for the same person.
+function clashes(line, rows, technician) {
+  return rows.filter(function (r) {
+    return r.Technician === technician && r.Start && r.Stop && Date.parse(r.Start) < line.to && Date.parse(r.Stop) > line.from;
+  });
+}
+
+// "2026-12-29T08:42:00-06:00"
+function zohoTime(ms) {
+  const off = Math.round((local(ms).asUtc - Math.floor(ms / 1000) * 1000) / 60000);
+  const a = Math.abs(off);
+  return new Date(local(ms).asUtc).toISOString().slice(0, 19) + (off < 0 ? "-" : "+") +
+    String(Math.floor(a / 60)).padStart(2, "0") + ":" + String(a % 60).padStart(2, "0");
 }
 
 // Returns an error to show, or "" when saved.
@@ -576,7 +696,7 @@ async function saveLocation(store, user, msg, now, meetingsFor) {
   await store.set("contact/" + user, JSON.stringify({ at: now, saved: work }));
 }
 
-// ---------- Zoho, read only ----------
+// ---------- Zoho ----------
 
 function request(options, body) {
   return new Promise(function (resolve, reject) {
@@ -634,14 +754,98 @@ function pickMeetings(rows, start, end) {
   }).sort(function (a, b) { return a.start - b.start; });
 }
 
-async function zohoGet(pathAndQuery) {
-  const res = await request({
-    hostname: "www.zohoapis.com", method: "GET", path: "/crm/v3/" + pathAndQuery,
-    headers: { Authorization: "Zoho-oauthtoken " + await zohoToken() }
-  });
+async function zohoCall(method, pathAndQuery, data) {
+  const body = data ? JSON.stringify(data) : "";
+  const headers = { Authorization: "Zoho-oauthtoken " + await zohoToken() };
+  if (body) { headers["Content-Type"] = "application/json"; headers["Content-Length"] = Buffer.byteLength(body); }
+  const res = await request({ hostname: "www.zohoapis.com", method: method, path: "/crm/" + pathAndQuery, headers: headers }, body);
   if (res.status === 204) return [];
-  if (res.status !== 200) throw new Error("Zoho answered with error " + res.status);
+  if (res.status < 200 || res.status > 299) throw new Error("Zoho answered with error " + res.status);
   return JSON.parse(res.body).data || [];
+}
+
+function zohoGet(pathAndQuery) {
+  return zohoCall("GET", "v3/" + pathAndQuery);
+}
+
+// ---------- sending a job to Zoho ----------
+
+const LABOR_ON_SITE = "3631313000110408064"; // the Labor On-site product that is linked to Zoho Books
+
+// The whole deal: v8 returns every line of a subform that way.
+async function readDeal(id, call) {
+  const deal = (await call("GET", "v8/Deals/" + id))[0];
+  if (!deal || !Array.isArray(deal.Time_Tracker)) throw new Error("Zoho didn't return the deal's Time / Parts");
+  return deal;
+}
+
+async function laborPrice(call) {
+  const price = Number(((await call("GET", "v8/Products/" + LABOR_ON_SITE + "?fields=Unit_Price"))[0] || {}).Unit_Price);
+  if (!(price > 0)) throw new Error("Zoho didn't return the Labor On-site price");
+  return price;
+}
+
+async function dealNotes(id, call) {
+  return call("GET", "v8/Deals/" + id + "/Notes?fields=Note_Title,Note_Content&per_page=200");
+}
+
+// Adds the lines, then reads the deal again to make sure they are there.
+// o: { deal, otherDeals, lines, note, day, technician }. Returns { problem } or { saved, note }.
+async function sendJob(o, call) {
+  const read = await Promise.all([laborPrice(call), readDeal(o.deal, call)].concat(o.otherDeals.map(function (id) { return readDeal(id, call); })));
+  const price = read[0];
+  const before = read[1].Time_Tracker;
+  for (const deal of read.slice(1)) {
+    for (const line of o.lines) {
+      const c = clashes(line, deal.Time_Tracker, o.technician)[0];
+      if (c) return { problem: "Nothing was sent. " + clock(Date.parse(c.Start)) + " to " + clock(Date.parse(c.Stop)) + " is already in Time / Parts on " + (deal.Deal_Name || "a deal") + " for " + o.technician + ". Refresh the page to see it." };
+    }
+  }
+  const rows = o.lines.map(function (l) {
+    return {
+      Technician: o.technician, Start: zohoTime(l.from), Stop: zohoTime(l.to), Description: l.text,
+      Products: { id: LABOR_ON_SITE }, Unit_Price: l.charge ? price : 0
+    };
+  });
+  // The lines already there go along by id only, so nothing about them changes.
+  // trigger is empty: saving time must not set off any Zoho automation.
+  const answered = await call("PUT", "v8/Deals/" + o.deal, {
+    data: [{ Time_Tracker: before.map(function (r) { return { id: r.id }; }).concat(rows) }], trigger: []
+  });
+  if (!answered[0] || answered[0].code !== "SUCCESS") return { problem: "Zoho didn't accept the lines" + (answered[0] && answered[0].message ? " (" + answered[0].message + ")" : "") + ". Check the deal before sending again." };
+
+  const result = { saved: 0, warnings: [], note: "" };
+  try {
+    const after = (await readDeal(o.deal, call)).Time_Tracker;
+    const had = before.map(function (r) { return String(r.id); });
+    const fresh = after.filter(function (r) { return had.indexOf(String(r.id)) < 0; });
+    result.saved = rows.filter(function (x) {
+      return fresh.some(function (r) {
+        return Date.parse(r.Start) === Date.parse(x.Start) && Date.parse(r.Stop) === Date.parse(x.Stop) && r.Technician === x.Technician &&
+          r.Description === x.Description && Number(r.Unit_Price) === x.Unit_Price && r.Unit_Price !== null && r.Products && String(r.Products.id) === LABOR_ON_SITE;
+      });
+    }).length;
+    if (result.saved < rows.length) result.warnings.push((rows.length - result.saved) + " of " + rows.length + " lines didn't read back the way they were sent. Check Time / Parts on the deal.");
+    if (had.some(function (id) { return !after.some(function (r) { return String(r.id) === id; }); })) result.warnings.push("A line that was on the deal before is missing. Check Time / Parts on the deal.");
+    if (fresh.length > rows.length) result.warnings.push("There are more new lines than were sent. Check Time / Parts for doubles.");
+  } catch (e) {
+    result.warnings.push("The lines were sent, but they couldn't be checked. Look at Time / Parts on the deal.");
+  }
+  if (o.note) {
+    try {
+      const title = noteTitle(o.technician, o.day);
+      const there = (await dealNotes(o.deal, call)).some(function (n) { return n.Note_Title === title && String(n.Note_Content || "").trim() === o.note; });
+      if (!there) {
+        const made = await call("POST", "v8/Deals/" + o.deal + "/Notes", { data: [{ Note_Title: title, Note_Content: o.note }] });
+        if (!made[0] || made[0].code !== "SUCCESS") throw new Error("refused");
+      }
+      result.note = "saved";
+    } catch (e) {
+      result.note = "failed";
+      result.warnings.push("The deal note may not have saved. Check the deal's notes, and add it there if it's missing.");
+    }
+  }
+  return result;
 }
 
 async function zohoMeetings(ownerId, day, margin) {
@@ -829,7 +1033,73 @@ function siteHtml(r, o) {
       if (ms) h += "<tr><th></th><td><small>" + esc(spotName(k)) + ": " + length(ms) + "</small></td></tr>";
     });
   }
-  return h + "</table>" + waitPart + "</section>";
+  return h + "</table>" + waitPart + sendLinks(r, o) + "</section>";
+}
+
+function sendLinks(r, o) {
+  if (r.visits.some(function (v) { return v.stillThere; })) return "";
+  const deals = r.site.meetings.filter(function (m, i, all) { return m.dealId && all.findIndex(function (x) { return x.dealId === m.dealId; }) === i; });
+  return deals.map(function (m) {
+    const sent = (o.sent || {})[m.dealId];
+    return (sent ? "<p class=sub>Sent to Zoho at " + clock(sent) + ".</p>" : "") + "<a class=\"btn" + (sent ? "" : " main") + "\" href=\"?day=" + o.day + "&amp;send=" + esc(m.dealId) + "\">" +
+      (sent ? "See what's in Zoho" : "Review and send to Zoho") + (deals.length > 1 ? ": " + esc(m.deal) : "") + "</a>";
+  }).join("");
+}
+
+// The review page for one job. Nothing is sent until the button is tapped.
+function sendHtml(o) {
+  const back = "<p><a class=btn href=\"?day=" + o.day + "\">Back to the day</a></p>";
+  let h = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">" +
+    "<meta name=robots content=noindex><title>Send to Zoho</title><style>" + STYLE + "</style></head><body><h1>Send to Zoho</h1><p>" + dayName(o.day) + "</p>";
+  if (o.problem) return h + "<div class=\"box warn\">" + esc(o.problem) + "</div>" + back + "</body></html>";
+  const cost = "$" + o.price + "/hour";
+  h += "<section><h2>" + esc(o.dealName) + "</h2><p class=sub>" + ({
+    calibration: "A calibration, so working time goes in at $0.", warranty: "Warranty work, so everything goes in at $0.", hourly: "Hourly work, at " + cost + "."
+  })[o.kind] + "</p></section>";
+  if (/^closed/i.test(o.stage || "")) h += "<div class=\"box warn\"><b>This deal is " + esc(o.stage) + ".</b> New lines won't be on an invoice that was already made.</div>";
+  if (o.deals > 1) h += "<div class=\"box warn\"><b>There are " + o.deals + " jobs at this site.</b> The phone can't tell which one you were working on, so no working line is picked. Tick the ones for this job and fix the times.</div>";
+  if (o.unsure) h += "<div class=\"box warn\">The phone was quiet around when you arrived or left. Check those times.</div>";
+  if (o.away) h += "<div class=box>Time away isn't in the lines: " + esc(o.away) + ". If it was for this job, change the times to cover it.</div>";
+  if (o.rows.length) {
+    h += "<section><h3>Already in Time / Parts for this day</h3><table>";
+    o.rows.forEach(function (r) {
+      h += "<tr><th>" + esc(r.Technician || "No name") + "</th><td>" + clock(Date.parse(r.Start)) + " to " + (r.Stop ? clock(Date.parse(r.Stop)) : "?") + "<small>" + esc(r.Description || "No description") + "</small></td></tr>";
+    });
+    h += "</table></section>";
+  }
+  function lineHtml(l, on) {
+    return "<div class=\"line waitform" + (on ? "" : " off") + "\"><label class=check><input type=checkbox data-on" + (on ? " checked" : "") + ">Send this line</label>" +
+      (l && l.taken ? "<p class=sub>Some of this time is already in Zoho.</p>" : "") +
+      "<div class=two><label>From<input type=time data-from value=\"" + (l ? hourMinute(l.from) : "") + "\"></label><label>To<input type=time data-to value=\"" + (l ? hourMinute(l.to) : "") + "\"></label></div>" +
+      "<label>Charge<select data-charge><option value=1" + (l && l.charge ? " selected" : "") + ">" + cost + "</option><option value=0" + (l && l.charge ? "" : " selected") + ">No charge ($0)</option></select></label>" +
+      "<label>Description (the customer may see this)<textarea data-text rows=2 maxlength=255>" + esc(l ? l.text : "On-site labor") + "</textarea></label></div>";
+  }
+  const fresh = o.lines.filter(function (l) { return !l.taken; });
+  const taken = o.lines.filter(function (l) { return l.taken; });
+  h += "<section><h3>Lines for Time / Parts</h3><p class=sub>" + (fresh.length ? "Fix anything that's wrong first." : "All the time the phone shows is already in Zoho.") + "</p>";
+  fresh.forEach(function (l) { h += lineHtml(l, l.on); });
+  if (taken.length) h += "<details><summary>Lines already in Zoho (" + taken.length + ")</summary>" + taken.map(function (l) { return lineHtml(l, false); }).join("") + "</details>";
+  h += "<details><summary>Add a line</summary>" + lineHtml(null, false) + "</details>";
+  if (o.noteThere) {
+    h += "<p class=sub>The deal already has a waiting note for this day, so another one isn't added.</p>";
+  } else {
+    h += "<div class=waitform><label>Deal note (for CAC, not on the invoice). Leave empty for none.<textarea id=note rows=7 maxlength=2000>" + esc(o.note) + "</textarea></label></div>";
+  }
+  h += "<p id=sum></p>" + (o.rateNote ? "<p class=sub>" + esc(o.rateNote) + "</p>" : "") +
+    "<button class=main id=go>Send to Zoho</button><p id=msg role=status></p></section>" + back;
+  return h + "<script nonce=\"" + o.nonce + "\">" +
+    "var P=" + Number(o.price) + ",go=document.getElementById('go'),msg=document.getElementById('msg'),sum=document.getElementById('sum');" +
+    "function q(e,s){return e.querySelector(s)}function min(v){var a=v.split(':');return a.length===2?a[0]*60+ +a[1]:NaN}" +
+    "function hm(m){return m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':'')}" +
+    "function read(){return Array.from(document.querySelectorAll('.line')).filter(function(l){return q(l,'[data-on]').checked}).map(function(l){return{from:q(l,'[data-from]').value,to:q(l,'[data-to]').value,charge:q(l,'[data-charge]').value==='1',text:q(l,'[data-text]').value}})}" +
+    "function add(){var a=0,c=0,x=read();document.querySelectorAll('.line').forEach(function(l){l.classList.toggle('off',!q(l,'[data-on]').checked)});x.forEach(function(l){var m=min(l.to)-min(l.from);if(m>0){a+=m;if(l.charge)c+=m}});" +
+    "sum.innerHTML='<b>'+hm(a)+' in all</b><br>'+(c?hm(c)+' charged, $'+(c/60*P).toFixed(2):'Nothing charged');go.disabled=!x.length}" +
+    "document.querySelectorAll('.line').forEach(function(l){l.oninput=add});add();" +
+    "go.onclick=function(){go.disabled=true;go.textContent='Sending...';msg.textContent='';var n=document.getElementById('note');" +
+    "fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'zoho_send',day:'" + o.day + "',deal:'" + esc(o.deal) + "',lines:read(),note:n?n.value:''})})" +
+    ".then(function(r){return r.text().then(function(t){if(r.ok){go.textContent='Sent';msg.textContent=t;document.querySelectorAll('.line input,.line select,.line textarea,#note').forEach(function(e){e.disabled=true})}else{go.disabled=false;go.textContent='Send to Zoho';msg.textContent=r.status===400?t:'Something went wrong. Refresh this page to see what is in Zoho before sending again.'}})})" +
+    ".catch(function(){go.textContent='Not sure it was sent';msg.textContent='The connection dropped. Refresh this page to see what is in Zoho before sending again.'})};" +
+    "</script></body></html>";
 }
 
 function stopsHtml(stops) {
@@ -898,25 +1168,27 @@ function setupLink(user, password, host) {
   return "owntracks:///config?inline=" + encodeURIComponent(Buffer.from(JSON.stringify(config)).toString("base64"));
 }
 
+const STYLE = "*{box-sizing:border-box}body{margin:0 auto;max-width:560px;padding:16px;font:17px/1.45 system-ui,sans-serif;color:#17212b;background:#f3f5f7}" +
+  "h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}p{margin:6px 0}nav{display:flex;justify-content:space-between;gap:8px;margin:12px 0}" +
+  "a{color:#0b5cad}nav a,.pick,button,.btn{display:inline-block;min-height:44px;padding:10px 14px;border:1px solid #9fb0c0;border-radius:8px;background:#fff;color:#0b5cad;font:inherit;text-decoration:none}" +
+  "section,.box{background:#fff;border-radius:10px;padding:14px;margin:12px 0}.sub{color:#52616f;font-size:15px}.warn{background:#fff1d6}" +
+  "table{width:100%;border-collapse:collapse}th{width:92px;text-align:left;font-weight:400;color:#52616f;vertical-align:top;padding:7px 0}td{padding:7px 0;font-weight:600}" +
+  "small{display:block;font-weight:400;color:#52616f;font-size:14px}.pick{position:relative;cursor:pointer;white-space:nowrap}.pick svg{vertical-align:-3px}.pick:focus-within{outline:3px solid #0b5cad;outline-offset:2px}" +
+  "#pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}nav a,.pick{white-space:nowrap;padding:10px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
+  "button.link{border:0;padding:0 6px;min-height:0;text-decoration:underline;background:none}summary{padding:10px 0;cursor:pointer}" +
+  ".shift{border:2px solid #2c6e49}.waiting{background:#fff1d6;border:2px solid #b04a00}h3{font-size:16px;margin:14px 0 4px}.wait{padding:8px 0;border-top:1px solid #d5dde4}.wait .link{padding:6px 12px 0 0}.main{background:#0b5cad;color:#fff;border-color:#0b5cad;width:100%;font-weight:600}" +
+  ".waitform{margin-top:12px}.waitform label{display:block;margin:0 0 10px;color:#52616f;font-size:15px}.note{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.waitform select,.waitform textarea,.waitform input:not([type=hidden]){display:block;width:100%;min-height:44px;margin-top:4px;padding:8px;font:17px system-ui,sans-serif;color:#17212b;background:#fff;border:1px solid #9fb0c0;border-radius:8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}" +
+  ".tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs [aria-pressed=true]{background:#0b5cad;color:#fff;border-color:#0b5cad}[hidden]{display:none!important}" +
+  "#map{height:58vh;min-height:320px;border-radius:8px;background:#e4e9ed;z-index:0}.dot,.num{display:inline-block;border-radius:99px;font-style:normal;color:#fff}.dot{width:12px;height:12px;margin:0 5px 0 8px}.dot:first-child{margin-left:0}" +
+  ".num{min-width:28px;height:28px;line-height:26px;padding:0 6px;text-align:center;font-weight:700;font-size:14px;border:1px solid #fff;flex:none;white-space:nowrap}.job{background:#0b5cad}.place{background:#2c6e49}.stop:not(tr){background:#b04a00}.none{background:#6b7785}" +
+  ".event{display:flex;gap:10px;align-items:center;width:100%;text-align:left;margin-top:8px;color:#17212b}.pin{background:none;border:0}.pin .num{position:absolute;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5)}.leaflet-container{font:inherit}" +
+  ".btn.main{display:block;text-align:center;margin:12px 0}.line{border:1px solid #9fb0c0;border-radius:8px;padding:10px 12px;margin:12px 0}.line.off{background:#f3f5f7}.main:disabled{background:#6b7785;border-color:#6b7785}.check{display:flex!important;gap:10px;align-items:center;min-height:44px;color:#17212b!important;font-weight:600}.check input{width:22px!important;min-height:22px!important;height:22px;margin:0!important;flex:none}";
+
 function pageHtml(o) {
   o = Object.assign({}, o, { now: minute(o.now) });
   const today = local(o.now).day;
   let h = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">" +
-    "<meta name=robots content=noindex><title>Time log</title><style>" +
-    "*{box-sizing:border-box}body{margin:0 auto;max-width:560px;padding:16px;font:17px/1.45 system-ui,sans-serif;color:#17212b;background:#f3f5f7}" +
-    "h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}p{margin:6px 0}nav{display:flex;justify-content:space-between;gap:8px;margin:12px 0}" +
-    "a{color:#0b5cad}nav a,.pick,button,.btn{display:inline-block;min-height:44px;padding:10px 14px;border:1px solid #9fb0c0;border-radius:8px;background:#fff;color:#0b5cad;font:inherit;text-decoration:none}" +
-    "section,.box{background:#fff;border-radius:10px;padding:14px;margin:12px 0}.sub{color:#52616f;font-size:15px}.warn{background:#fff1d6}" +
-    "table{width:100%;border-collapse:collapse}th{width:92px;text-align:left;font-weight:400;color:#52616f;vertical-align:top;padding:7px 0}td{padding:7px 0;font-weight:600}" +
-    "small{display:block;font-weight:400;color:#52616f;font-size:14px}.pick{position:relative;cursor:pointer;white-space:nowrap}.pick svg{vertical-align:-3px}.pick:focus-within{outline:3px solid #0b5cad;outline-offset:2px}" +
-    "#pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}nav a,.pick{white-space:nowrap;padding:10px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
-    "button.link{border:0;padding:0 6px;min-height:0;text-decoration:underline;background:none}summary{padding:10px 0;cursor:pointer}" +
-    ".shift{border:2px solid #2c6e49}.waiting{background:#fff1d6;border:2px solid #b04a00}h3{font-size:16px;margin:14px 0 4px}.wait{padding:8px 0;border-top:1px solid #d5dde4}.wait .link{padding:6px 12px 0 0}.main{background:#0b5cad;color:#fff;border-color:#0b5cad;width:100%;font-weight:600}" +
-    ".waitform{margin-top:12px}.waitform label{display:block;margin:0 0 10px;color:#52616f;font-size:15px}.note{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.waitform select,.waitform textarea,.waitform input:not([type=hidden]){display:block;width:100%;min-height:44px;margin-top:4px;padding:8px;font:17px system-ui,sans-serif;color:#17212b;background:#fff;border:1px solid #9fb0c0;border-radius:8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}" +
-    ".tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs [aria-pressed=true]{background:#0b5cad;color:#fff;border-color:#0b5cad}[hidden]{display:none!important}" +
-    "#map{height:58vh;min-height:320px;border-radius:8px;background:#e4e9ed;z-index:0}.dot,.num{display:inline-block;border-radius:99px;font-style:normal;color:#fff}.dot{width:12px;height:12px;margin:0 5px 0 8px}.dot:first-child{margin-left:0}" +
-    ".num{min-width:28px;height:28px;line-height:26px;padding:0 6px;text-align:center;font-weight:700;font-size:14px;border:1px solid #fff;flex:none;white-space:nowrap}.job{background:#0b5cad}.place{background:#2c6e49}.stop:not(tr){background:#b04a00}.none{background:#6b7785}" +
-    ".event{display:flex;gap:10px;align-items:center;width:100%;text-align:left;margin-top:8px;color:#17212b}.pin{background:none;border:0}.pin .num{position:absolute;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5)}.leaflet-container{font:inherit}" +
+    "<meta name=robots content=noindex><title>Time log</title><style>" + STYLE +
     "</style><link rel=stylesheet href=\"/src/vendor/leaflet/leaflet.css\"></head><body><h1>Time log: " + esc(PEOPLE[o.user].name) + "</h1><p>" + dayName(o.day) + "</p>";
   h += "<nav><a href=\"?day=" + shiftDay(o.day, -1) + "\">Day before</a>" +
     "<label class=pick><svg width=18 height=18 viewBox=\"0 0 18 18\" fill=none stroke=currentColor stroke-width=1.6 aria-hidden=true><rect x=2 y=3.5 width=14 height=12.5 rx=2 /><path d=\"M2 7.5h14M6 1.5v4M12 1.5v4\"/></svg> " +
@@ -972,7 +1244,7 @@ function pageHtml(o) {
   });
   h += "</table></details><details><summary>Phone setup</summary><p>Install OwnTracks first, then tap this on the phone that will be tracked.</p>" +
     "<p><a class=btn href=\"" + esc(o.setup) + "\">Set up OwnTracks</a></p></details>";
-  h += "<p class=sub>Log only. Nothing here is written to Zoho and no one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, around your Zoho job meetings on any day, and after you tap I'm working now. They are deleted after " + KEEP_DAYS + " days.</p>";
+  h += "<p class=sub>Nothing goes to Zoho until you review a job and tap Send to Zoho. No one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, around your Zoho job meetings on any day, and after you tap I'm working now. They are deleted after " + KEEP_DAYS + " days.</p>";
   return h + "<script src=\"/src/vendor/leaflet/leaflet.js\" nonce=\"" + o.nonce + "\"></script><script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg');" +
     "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.';alert('That did not save. Try again.');document.querySelectorAll('[data-remove]').forEach(function(b){b.textContent='Remove'})})}" +
@@ -1043,16 +1315,119 @@ function answer(status, type, body, more) {
   };
 }
 
+// Which jobs were already sent, for the button on the day's page. Zoho itself
+// is what the review page goes by.
+function justSent(event) {
+  const m = /(?:^|;\s*)tt_sent=([0-9_.-]*)/.exec((event.headers && event.headers.cookie) || "");
+  return m ? m[1].split(".").filter(Boolean) : [];
+}
+
+async function readSent(store, user, day, recent) {
+  const sent = {};
+  (await listKeys(store, "sent/" + user + "/" + day + "/")).map(function (k) { return day + "_" + k.split("/").pop(); }).concat(recent).forEach(function (line) {
+    const f = line.split("_");
+    if (f.length === 3 && f[0] === day && Number(f[2]) > 0) sent[f[1]] = Math.max(sent[f[1]] || 0, Number(f[2]));
+  });
+  return sent;
+}
+
+// One day's visits, matched to Zoho.
+async function readDay(store, user, day, now, event) {
+  const points = (await listKeys(store, "point/" + user + "/" + day + "/")).map(readPointKey).filter(Boolean).sort(function (a, b) { return a.at - b.at; });
+  const meetings = await zohoMeetings(PEOPLE[user].id, day);
+  await addRemoteSites(meetings, zohoGet);
+  return {
+    meetings: meetings, waits: await readWaits(store, user, day, recentWaits(event)),
+    results: analyze(points, buildSites(meetings, await readPlaces(store, user)), now).results
+  };
+}
+
+// What the review page shows. d is readDay's answer.
+async function sendPlan(d, dealId, day, now, technician, call) {
+  const r = d.results.find(function (x) { return x.site.meetings.some(function (m) { return m.dealId === dealId; }); });
+  if (!r) return { problem: "That job isn't on your calendar for this day." };
+  if (!r.visits.length) return { problem: "The phone doesn't show you at this job, so there is no time to send." };
+  if (r.visits.some(function (v) { return v.stillThere; })) return { problem: "You're still at this job. Send it after you leave." };
+  const mine = d.waits.filter(function (w) { return w.deal === dealId; });
+  if (d.waits.some(function (w) { return !w.end && r.site.meetings.some(function (m) { return m.dealId === w.deal; }); })) return { problem: "A wait was never ended. Go back and fill in its end time first." };
+  const read = await Promise.all([readDeal(dealId, call), laborPrice(call), dealNotes(dealId, call)]);
+  const deal = read[0];
+  const kind = dealKind(deal.Workorder_Item_Type);
+  const due = scheduledStart(r.site.meetings);
+  const ids = r.site.meetings.map(function (m) { return m.dealId; }).filter(function (id, i, all) { return id && all.indexOf(id) === i; });
+  // With several jobs at the site, waiting on another one isn't work on this one.
+  const lines = draftLines(r, d.waits.filter(function (w) { return ids.indexOf(w.deal) >= 0; }), due, kind, now).filter(function (l) {
+    return l.text.indexOf(WAIT_TEXT) !== 0 || mine.some(function (w) { return w.start < l.to && w.end > l.from; });
+  });
+  lines.forEach(function (l) {
+    l.taken = clashes(l, deal.Time_Tracker, technician).length > 0;
+    l.on = !l.taken && (ids.length < 2 || l.text.indexOf(WAIT_TEXT) === 0);
+  });
+  const weekend = /^S/.test(local(dayStart(day)).weekday);
+  return {
+    deal: dealId, dealName: deal.Deal_Name || "", stage: deal.Stage, kind: kind, price: read[1], deals: ids.length, lines: lines,
+    rows: deal.Time_Tracker.filter(function (x) { return x.Start && local(Date.parse(x.Start)).day === day; }),
+    unsure: r.visits.some(function (v) { return v.arriveUnsure || v.leaveUnsure || v.left === null; }),
+    away: r.gaps.filter(function (g) { return g.ms > g.counted; }).map(function (g) {
+      return g.kind === "drive" ? length(g.stopped) + " stopped between " + clock(g.from) + " and " + clock(g.to) : clock(g.from) + " to " + clock(g.to);
+    }).join("; "),
+    note: draftNote(r, mine, due), noteThere: read[2].some(function (n) { return n.Note_Title === noteTitle(technician, day); }),
+    rateNote: (weekend || r.total > 8 * 3600000) && kind !== "warranty" ? "This is " + (weekend ? "weekend time" : "more than 8 hours") + ". Lines go in at the regular rate, so change the rate on the draft invoice if the higher one applies." : ""
+  };
+}
+
+async function showSend(store, who, event, now, day, dealId) {
+  const nonce = crypto.randomBytes(16).toString("base64");
+  let plan;
+  try {
+    plan = await sendPlan(await readDay(store, who.user, day, now, event), dealId, day, now, PEOPLE[who.user].technician, zohoCall);
+  } catch (e) {
+    plan = { problem: "Couldn't read this job from Zoho: " + e.message + ". Refresh to try again." };
+  }
+  return answer(200, "text/html; charset=utf-8", sendHtml(Object.assign(plan, { day: day, nonce: nonce })), {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  });
+}
+
+async function sendAction(store, who, msg, event, now) {
+  const today = local(now).day;
+  const refuse = function (text) { return answer(400, "text/plain; charset=utf-8", text); };
+  if (!isDay(msg.day) || msg.day > today || msg.day < shiftDay(today, -KEEP_DAYS)) return refuse("That day can't be sent.");
+  const checked = readLines(msg.lines, msg.day, now);
+  if (checked.problem) return refuse(checked.problem);
+  let done;
+  try {
+    const deals = (await zohoMeetings(PEOPLE[who.user].id, msg.day)).map(function (m) { return m.dealId; }).filter(function (id, i, all) { return id && all.indexOf(id) === i; });
+    if (deals.indexOf(String(msg.deal)) < 0) return refuse("That job isn't on your calendar for this day.");
+    done = await sendJob({
+      deal: String(msg.deal), otherDeals: deals.filter(function (id) { return id !== String(msg.deal); }), lines: checked.lines, day: msg.day,
+      note: String(msg.note || "").trim().slice(0, 2000), technician: PEOPLE[who.user].technician
+    }, zohoCall);
+  } catch (e) {
+    return refuse(e.message + ". Refresh this page to see what is in Zoho before sending again.");
+  }
+  if (done.problem) return refuse(done.problem);
+  const sent = msg.deal + "_" + now;
+  try { await store.set("sent/" + who.user + "/" + msg.day + "/" + sent, "1"); } catch (e) {}
+  const text = done.warnings.length ? done.warnings.join(" ") :
+    done.saved + (done.saved === 1 ? " line is" : " lines are") + " in Time / Parts on the deal" + (done.note ? ", and the note is saved." : ".");
+  return answer(200, "text/plain; charset=utf-8", text, {
+    "Set-Cookie": "tt_sent=" + justSent(event).concat(msg.day + "_" + sent).slice(-10).join(".") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict"
+  });
+}
+
 async function showPage(store, who, event, now) {
   const asked = (event.queryStringParameters || {}).day;
   const today = local(now).day;
   const day = isDay(asked) && asked <= today ? asked : today;
+  const send = String((event.queryStringParameters || {}).send || "");
+  if (/^\d{1,25}$/.test(send)) return showSend(store, who, event, now, day, send);
   const allPoints = await listKeys(store, "point/" + who.user + "/");
   const oldest = shiftDay(today, -KEEP_DAYS);
   await Promise.all(allPoints.filter(function (k) { return k.split("/")[2] < oldest; }).map(function (k) { return store.delete(k); }));
   const points = allPoints.filter(function (k) { return k.split("/")[2] === day; }).map(readPointKey).filter(Boolean)
     .sort(function (a, b) { return a.at - b.at; });
-  const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).concat(await listKeys(store, "waitnote/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
+  const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).concat(await listKeys(store, "waitnote/" + who.user + "/"), await listKeys(store, "sent/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
   await Promise.all(oldWaits.map(function (k) { return store.delete(k); }));
   const oldOther = (await listKeys(store, "plan/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; })
     .concat((await listKeys(store, "shift/" + who.user + "/")).filter(function (k) { return Number(k.split("/")[2].split("_")[0]) < now - KEEP_DAYS * 86400000; }));
@@ -1072,7 +1447,7 @@ async function showPage(store, who, event, now) {
   return answer(200, "text/html; charset=utf-8", pageHtml({
     user: who.user, day: day, now: now, nonce: nonce, points: points, meetings: meetings, zohoError: zohoError,
     contact: contact ? JSON.parse(contact) : null,
-    assetError: assetError, waits: waits, shift: shift, results: found.results, stops: found.stops,
+    assetError: assetError, waits: waits, sent: await readSent(store, who.user, day, justSent(event)), shift: shift, results: found.results, stops: found.stops,
     setup: setupLink(who.user, who.password, event.headers.host)
   }), {
     // The map pictures come from OpenStreetMap, which requires the site's name (never the full address).
@@ -1108,6 +1483,7 @@ async function handler(event) {
       const problem = await waitAction(store, who.user, msg, now, recent);
       return problem ? answer(400, "text/plain; charset=utf-8", problem) : answer(200, "application/json", "{\"ok\":true}", rememberWaits(recent));
     }
+    if (msg.action === "zoho_send") return sendAction(store, who, msg, event, now);
     if (msg.action === "shift_start" || msg.action === "shift_stop") {
       const recent = recentShifts(event);
       await shiftAction(store, who.user, msg, now, recent);
@@ -1136,5 +1512,6 @@ exports._test = {
   analyze: analyze, readCoordinates: readCoordinates, addRemoteSites: addRemoteSites, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
   pointKey: pointKey, readPointKey: readPointKey, saveWait: saveWait, readWaits: readWaits, waitAction: waitAction, waitingTime: waitingTime, scheduledStart: scheduledStart, localTime: localTime, hourMinute: hourMinute,
   readShifts: readShifts, runningShift: runningShift, shiftAction: shiftAction, meetingWindows: meetingWindows,
+  onTheJob: onTheJob, draftLines: draftLines, dealKind: dealKind, draftNote: draftNote, readLines: readLines, zohoTime: zohoTime, sendJob: sendJob, sendPlan: sendPlan, sendHtml: sendHtml,
   setupLink: setupLink, mapData: mapData, pageHtml: pageHtml
 };

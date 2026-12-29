@@ -466,9 +466,122 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert.strictEqual(c._type, "configuration"); assert.strictEqual(c.mode, 3); assert.strictEqual(c.monitoring, 1);
     assert.strictEqual(c.url, "https://example.test/.netlify/functions/time-tracker");
   });
-  await test("source never writes to Zoho", function () {
+  // The made-up day: scheduled 9:00, there 8:42 to 11:40, waiting 8:42 to 11:00.
+  const wait = function (a, b, more) { return Object.assign({ id: "w", deal: "1", start: a, end: b, reason: 0, note: "" }, more); };
+  const morning = function () { return run([point(8, 42), point(11, 0), point(11, 40, 900)]); };
+  const brief = function (lines) { return lines.map(function (l) { return [t.hourMinute(l.from), t.hourMinute(l.to), l.charge, l.text].join("|"); }); };
+  await test("lines: a calibration's work is $0, the first 15 minutes of waiting are free, the rest is charged", function () {
+    assert.deepStrictEqual(brief(t.draftLines(morning(), [wait(at(8, 42), at(11))], at(9), "calibration", at(12))), [
+      "08:42|09:15|false|Waiting on customer: Process not running", "09:15|11:00|true|Waiting on customer: Process not running", "11:00|11:40|false|Calibration on site"]);
+    assert.deepStrictEqual(brief(t.draftLines(morning(), [], at(9), "hourly", at(12))), ["08:42|11:40|true|On-site labor"]);
+    assert(t.draftLines(morning(), [wait(at(8, 42), at(11))], at(9), "warranty", at(12)).every(function (l) { return !l.charge; }));
+    // two waits share the 15 minutes, and an overlap counts once
+    assert.deepStrictEqual(brief(t.draftLines(morning(), [wait(at(9), at(9, 10)), wait(at(9, 5), at(9, 30), { reason: 1 })], at(9), "hourly", at(12))), [
+      "08:42|09:00|true|On-site labor", "09:00|09:10|false|Waiting on customer: Process not running",
+      "09:10|09:15|false|Waiting on customer: Not up to temperature", "09:15|09:30|true|Waiting on customer: Not up to temperature", "09:30|11:40|true|On-site labor"]);
+    ["Calib - Recurr", "Calibrations"].forEach(function (x) { assert.strictEqual(t.dealKind(x), "calibration"); });
+    assert.strictEqual(t.dealKind("Warranty Work"), "warranty"); assert.strictEqual(t.dealKind("T - shoot"), "hourly"); assert.strictEqual(t.dealKind(null), "hourly");
+  });
+  await test("lines add up to the time shown, and leave lunch out", function () {
+    const r = run([point(9, 0), point(11, 45), point(12, 0, 600), point(12, 35, FAR), point(12, 43), point(14, 0), point(14, 2, 500), point(14, 9), point(15, 5, 900)]);
+    const lines = t.draftLines(r, [], at(9), "hourly", at(20));
+    assert.deepStrictEqual(brief(lines), ["09:00|12:00|true|On-site labor", "12:43|15:05|true|On-site labor"]);
+    assert.strictEqual(lines.reduce(function (a, l) { return a + l.to - l.from; }, 0), r.total);
+    const two = t.buildSites([{ title: "A", deal: "d", dealId: "1", start: at(8), end: at(12), lat: 45, lon: -93, assets: [{ name: "LS", lat: 45.05, lon: -93 }] }], []);
+    const d = t.analyze([point(8, 0), point(9, 0), point(9, 5, 2500), point(9, 30, 2500), point(9, 40, 5560), point(11, 0, 5560), point(11, 5, FAR * 3)], two, at(20)).results[0];
+    assert.strictEqual(d.gaps[0].kind, "drive"); assert(d.gaps[0].stopped > 0);
+    assert.strictEqual(t.onTheJob(d).reduce(function (a, x) { return a + x[1] - x[0]; }, 0), d.total);
+  });
+  await test("what the page sends is checked", function () {
+    const go = function (lines) { return t.readLines(lines, DAY, at(12)); };
+    const l = function (from, to, more) { return Object.assign({ from: from, to: to, charge: true, text: "Work" }, more); };
+    assert(go([]).problem); assert(go(null).problem); assert(go([l("", "10:00")]).problem); assert(go([l("10:00", "09:00")]).problem);
+    assert(go([l("10:00", "13:00")]).problem); assert(go([l("09:00", "10:00", { text: " " })]).problem);
+    assert(/overlap/.test(go([l("09:30", "10:30"), l("09:00", "10:00")]).problem));
+    const ok = go([l("10:00", "11:00", { text: "x".repeat(400) }), l("09:00", "10:00", { charge: false, text: "Waiting on customer: Other" })]).lines;
+    assert.strictEqual(ok[0].text, "Waiting on customer: Other (no charge)"); assert.strictEqual(ok[1].text.length, 255);
+    assert.strictEqual(go([l("09:00", "10:00", { charge: "true" })]).lines[0].charge, false);
+  });
+  await test("times go to Zoho with the right offset, winter and summer", function () {
+    assert.strictEqual(t.zohoTime(at(8, 42)), "2026-12-28T08:42:00-06:00");
+    assert.strictEqual(t.zohoTime(t.localTime("2026-07-01", "13:05")), "2026-07-01T13:05:00-05:00");
+  });
+  // A stand-in for Zoho: keeps the lines and notes, and records every write.
+  const fakeZoho = function (rows, more) {
+    const z = Object.assign({ rows: rows || [], notes: [], writes: [], price: 195, type: "Calib - Recurr" }, more);
+    z.call = async function (method, where, data) {
+      if (method !== "GET") z.writes.push({ method: method, where: where, data: data });
+      if (z.fail && z.fail(method, where)) throw new Error("Zoho answered with error 500");
+      if (where.indexOf("v8/Products/") === 0) return [{ Unit_Price: z.price }];
+      if (where.indexOf("/Notes") > 0) { if (method === "GET") return z.notes; z.notes.push(data.data[0]); return [{ code: "SUCCESS" }]; }
+      if (method === "GET") return [{ Deal_Name: "Deal " + where.split("/").pop(), Stage: "Active", Workorder_Item_Type: z.type, Time_Tracker: where === "v8/Deals/1" ? z.rows : z.other || [] }];
+      data.data[0].Time_Tracker.forEach(function (r) { if (!r.id && !z.lose) z.rows = z.rows.concat([Object.assign({ id: "new" + z.rows.length }, r)]); });
+      return [{ code: "SUCCESS" }];
+    };
+    return z;
+  };
+  const job1 = function (more) {
+    return Object.assign({ deal: "1", otherDeals: ["2"], day: DAY, technician: "Brad White", note: "Story", lines: [
+      { from: at(9), to: at(10), charge: true, text: "Waiting on customer: Other" }, { from: at(10), to: at(11), charge: false, text: "Calibration on site" }] }, more);
+  };
+  await test("sending adds the lines and the note, and leaves what was there alone", async function () {
+    const z = fakeZoho([{ id: "old", Technician: "Greg Freie", Start: t.zohoTime(at(9)), Stop: t.zohoTime(at(10)), Description: "his" }]);
+    const r = await t.sendJob(job1(), z.call);
+    assert.deepStrictEqual([r.saved, r.note, r.warnings.length], [2, "saved", 0]);
+    assert.strictEqual(z.writes.length, 2);
+    const put = z.writes[0]; assert.strictEqual(put.method + put.where, "PUTv8/Deals/1"); assert.deepStrictEqual(put.data.trigger, []);
+    assert.deepStrictEqual(Object.keys(put.data.data[0]), ["Time_Tracker"]); assert.deepStrictEqual(put.data.data[0].Time_Tracker[0], { id: "old" });
+    assert.deepStrictEqual(put.data.data[0].Time_Tracker[1], { Technician: "Brad White", Start: "2026-12-28T09:00:00-06:00", Stop: "2026-12-28T10:00:00-06:00",
+      Description: "Waiting on customer: Other", Products: { id: "3631313000110408064" }, Unit_Price: 195 });
+    assert.strictEqual(put.data.data[0].Time_Tracker[2].Unit_Price, 0);
+    assert.strictEqual(z.notes[0].Note_Title, "Waiting on customer, Dec 28, 2026 (Brad White)");
+  });
+  await test("sending twice, or time already on another job that day, sends nothing", async function () {
+    const z = fakeZoho(); await t.sendJob(job1(), z.call); const writes = z.writes.length;
+    assert(/already in Time \/ Parts/.test((await t.sendJob(job1(), z.call)).problem)); assert.strictEqual(z.writes.length, writes);
+    const y = fakeZoho([], { other: [{ id: "x", Technician: "Brad White", Start: t.zohoTime(at(10, 30)), Stop: t.zohoTime(at(12)) }] });
+    assert(/Deal 2/.test((await t.sendJob(job1(), y.call)).problem)); assert.strictEqual(y.writes.length, 0);
+  });
+  await test("when Zoho has trouble he is told, and nothing is written blind", async function () {
+    const noPrice = fakeZoho([], { price: null }); await assert.rejects(t.sendJob(job1(), noPrice.call)); assert.strictEqual(noPrice.writes.length, 0);
+    const lost = fakeZoho([], { lose: true }); const r = await t.sendJob(job1(), lost.call); assert.strictEqual(r.saved, 0); assert(/didn't read back/.test(r.warnings[0]));
+    const noNote = fakeZoho([], { fail: function (m) { return m === "POST"; } }); const s = await t.sendJob(job1(), noNote.call);
+    assert.strictEqual(s.saved, 2); assert.strictEqual(s.note, "failed"); assert(/note may not have saved/.test(s.warnings[0]));
+    assert.strictEqual((await t.sendJob(job1({ note: "" }), fakeZoho().call)).note, "");
+  });
+  const planFor = function (z, more) {
+    const m = Object.assign(job(), { assets: [], start: at(9), end: at(12), dealId: "1" });
+    const d = Object.assign({ meetings: [m], waits: [wait(at(8, 42), at(11), { note: "Pat <was> late" })] }, more);
+    d.results = t.analyze(d.points || [point(8, 42), point(11, 0), point(11, 40, 900)], t.buildSites(d.meetings, []), at(12)).results;
+    return t.sendPlan(d, "1", DAY, at(12), "Brad White", z.call);
+  };
+  await test("review page: shows the lines and note, and escapes what was typed", async function () {
+    const z = fakeZoho(); const p = await planFor(z); assert.strictEqual(z.writes.length, 0);
+    assert.strictEqual(p.kind, "calibration"); assert(p.lines.every(function (l) { return l.on; }));
+    assert.strictEqual(p.note, "Scheduled 9:00 AM. Arrived 8:42 AM, left 11:40 AM.\nWaited 8:42 AM to 11:00 AM: Process not running.\nPat <was> late");
+    const h = t.sendHtml(Object.assign(p, { day: DAY, nonce: "n" })); assert(h.indexOf("Pat &#60;was&#62; late") > 0); assert(h.indexOf('value="09:15"') > 0);
+  });
+  await test("review page: already sent, still there, a wait never ended, several jobs, a note already there", async function () {
+    const z = fakeZoho([], { notes: [{ Note_Title: "Waiting on customer, Dec 28, 2026 (Brad White)" }] });
+    z.rows = [{ id: "a", Technician: "Brad White", Start: t.zohoTime(at(9, 15)), Stop: t.zohoTime(at(11)) }];
+    const p = await planFor(z); assert.deepStrictEqual(p.lines.map(function (l) { return l.on; }), [true, false, true]); assert(p.noteThere); assert.strictEqual(p.rows.length, 1);
+    assert(/still at this job/.test((await planFor(z, { points: [point(8, 42), point(11, 55)] })).problem));
+    assert(/never ended/.test((await planFor(z, { waits: [wait(at(9), 0)] })).problem));
+    const m = function (id) { return Object.assign(job(), { assets: [], start: at(9), end: at(12), dealId: id }); };
+    const several = await planFor(fakeZoho(), { meetings: [m("1"), m("2")], waits: [wait(at(9), at(10), { deal: "2" })] });
+    assert.strictEqual(several.deals, 2); assert(several.lines.length && several.lines.every(function (l) { return !l.on && l.text === "Calibration on site"; }));
+  });
+  await test("sending refuses other websites and bad lines", async function () {
+    const body = JSON.stringify({ action: "zoho_send", day: DAY, deal: "1", lines: [] });
+    assert.strictEqual((await call("POST", { body: body })).statusCode, 403);
+    const h = { host: "x", authorization: auth("brad", "made-up-password-1"), "sec-fetch-site": "same-origin" };
+    assert.strictEqual((await call("POST", { headers: h, body: body })).statusCode, 400);
+  });
+  await test("Zoho is written in one place only, and nothing is ever deleted there", function () {
     const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/time-tracker.js"), "utf8");
-    assert.strictEqual((src.match(/zohoapis\.com/g) || []).length, 1); assert(!/method: "(PUT|PATCH|DELETE)"/.test(src));
+    assert.strictEqual((src.match(/zohoapis\.com/g) || []).length, 1);
+    assert.strictEqual((src.match(/call\("PUT"/g) || []).length, 1); assert.strictEqual((src.match(/call\("POST"/g) || []).length, 1);
+    assert(!/"(DELETE|PATCH)"|_delete/.test(src));
   });
   console.log(n + " passed");
 })().catch(function (e) { console.error(e); process.exit(1); });
