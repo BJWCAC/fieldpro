@@ -3,8 +3,12 @@
 // Receives locations from the OwnTracks phone app, matches them to that
 // person's Zoho meetings by map position, and shows arrive / leave / away
 // times on a private page. It messages no one. It writes to Zoho only when
-// he reviews a job and taps Send to Zoho: new lines in the deal's Time / Parts
-// and, if he wants one, a deal note. It never changes or removes what is there.
+// he taps a button that says so:
+//   Send to Zoho          new lines in the deal's Time / Parts and, if he wants
+//                         one, a deal note. What is there is never changed.
+//   Add it and start now  one meeting on his own calendar for an unplanned job,
+//                         with no participants. Send to Zoho later sets that
+//                         meeting, and no other, to the real times.
 //
 //   POST  (JSON from OwnTracks)   save one location
 //   GET                           the private page; with &send=<deal>, the review page for one job
@@ -409,7 +413,7 @@ async function saveNote(store, user, day, text, now) {
 
 // When he was expected: the earliest meeting on this job that day.
 function scheduledStart(meetings) {
-  const starts = meetings.filter(function (m) { return m.end - m.start < ALL_DAY_H * 3600000; }).map(function (m) { return m.start; });
+  const starts = meetings.filter(function (m) { return !m.unplanned && m.end - m.start < ALL_DAY_H * 3600000; }).map(function (m) { return m.start; });
   return starts.length ? Math.min.apply(null, starts) : 0;
 }
 
@@ -631,6 +635,10 @@ function recentPicks(event) {
   return m ? m[1].split(".").filter(Boolean) : [];
 }
 
+function rememberPicks(recent) {
+  return "tt_jobs=" + recent.slice(-15).join(".") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict";
+}
+
 // Returns an error to show, or "" when saved.
 async function pickAction(store, user, msg, now, recent, recentWait) {
   const day = isDay(msg.day) ? msg.day : local(now).day;
@@ -683,20 +691,22 @@ function dealsAt(meetings) {
 function splitJobs(result, picks) {
   const deals = dealsAt(result.site.meetings).map(function (m) { return m.dealId; });
   if (deals.length < 2) return { source: "one", parts: onTheJob(result).map(function (on) { return { deal: deals[0] || "", from: on[0], to: on[1] }; }) };
-  const timed = result.site.meetings.filter(function (m) { return m.dealId; }).sort(function (a, b) { return a.start - b.start; });
+  const timed = result.site.meetings.filter(function (m) { return m.dealId && !m.unplanned; }).sort(function (a, b) { return a.start - b.start; });
   const clear = timed.every(function (m, i) { return m.end - m.start < ALL_DAY_H * 3600000 && (!i || timed[i - 1].dealId === m.dealId || m.start >= timed[i - 1].end); });
+  const planned = timed.length ? dealsAt(timed) : [];
   const calendar = clear ? timed.map(function (m) { return { deal: m.dealId, start: minute(m.start) }; }) : [];
   const tapped = (picks || []).filter(function (x) { return deals.indexOf(x.deal) >= 0; });
   let source = "tapped";
   let early = false;
   let marks = tapped;
   if (!tapped.length) {
-    if (!clear) return { source: "none", parts: [] };
+    if (!clear || !timed.length) return { source: "none", parts: [] };
     source = "calendar";
     marks = calendar;
   } else if (result.visits.length && tapped[0].start - result.visits[0].arrived > LATE_TAP_MIN * 60000) {
     let before = calendar.filter(function (x) { return x.start < tapped[0].start; });
-    if (!before.length && deals.length === 2) before = [{ deal: deals.find(function (id) { return id !== tapped[0].deal; }), start: 0 }];
+    const other = planned.length === 1 ? planned[0].dealId : deals.length === 2 ? deals.find(function (id) { return id !== tapped[0].deal; }) : "";
+    if (!before.length && other) before = [{ deal: other, start: 0 }];
     early = before.some(function (x) { return x.deal !== tapped[0].deal; });
     marks = before.concat(tapped);
   }
@@ -858,6 +868,8 @@ function coordinate(v) {
   return v === null || v === undefined || v === "" || !isFinite(Number(v)) ? null : Number(v);
 }
 
+const UNPLANNED = " - Unplanned - "; // in the title of a meeting added from this page
+
 // Only meetings tied to a deal: personal calendar entries are left out.
 function pickMeetings(rows, start, end) {
   return rows.filter(function (r) {
@@ -866,6 +878,7 @@ function pickMeetings(rows, start, end) {
     const lat = coordinate(r.Lat);
     const lon = coordinate(r.Lon);
     return {
+      id: String(r.id || ""), unplanned: String(r.Event_Title || "").indexOf(UNPLANNED) > 0,
       title: r.Event_Title || "Meeting", deal: r.What_Id.name || "", dealId: String(r.What_Id.id || ""), assets: [],
       start: Date.parse(r.Start_DateTime), end: Date.parse(r.End_DateTime),
       lat: lon === null ? null : lat, lon: lat === null ? null : lon
@@ -885,6 +898,58 @@ async function zohoCall(method, pathAndQuery, data) {
 
 function zohoGet(pathAndQuery) {
   return zohoCall("GET", "v3/" + pathAndQuery);
+}
+
+// ---------- adding a job that isn't on the calendar ----------
+
+const CLOSED_STAGES = ["Closed/Invoiced", "Completed", "Completed and Shipped", "Cancelled by Customer"];
+const UNPLANNED_MIN = 60; // Zoho needs an end time; Send to Zoho sets the real one
+
+function isOpen(deal) {
+  return CLOSED_STAGES.indexOf(deal.Stage) < 0;
+}
+
+async function dealHead(id, call) {
+  const deal = (await call("GET", "v8/Deals/" + id + "?fields=Deal_Name,Stage,Account_Name,Lat,Lon"))[0];
+  if (!deal || !deal.Account_Name || !/^\d+$/.test(String(deal.Account_Name.id))) throw new Error("Zoho didn't return the customer for this job");
+  return deal;
+}
+
+// The customer's open jobs that aren't on his calendar that day, newest first.
+async function openJobs(near, meetings, call) {
+  const account = (await dealHead(near, call)).Account_Name;
+  const deals = await call("GET", "v8/Accounts/" + account.id + "/Deals?fields=Deal_Name,Stage,Created_Time&per_page=200&sort_by=Created_Time&sort_order=desc");
+  return {
+    customer: account.name || "",
+    jobs: deals.filter(function (d) { return isOpen(d) && !meetings.some(function (m) { return m.dealId === String(d.id); }); })
+      .map(function (d) { return { id: String(d.id), name: d.Deal_Name || "", stage: d.Stage || "" }; })
+  };
+}
+
+// Puts one meeting on his own calendar. No participants, no invitation, and no
+// Zoho automation: the usual ones write the customer's appointment text and
+// make a materials task, and an unplanned job needs neither.
+// o: { near (a meeting at the site), deal, start, owner }. Returns the meeting's id.
+async function addMeeting(o, call) {
+  const both = await Promise.all([dealHead(o.near.dealId, call), dealHead(o.deal, call)]);
+  if (String(both[0].Account_Name.id) !== String(both[1].Account_Name.id)) return { problem: "That job is for a different customer." };
+  if (!isOpen(both[1])) return { problem: "That job is " + both[1].Stage + " in Zoho." };
+  // The meeting gets the site he is at, so his locations match it.
+  const lat = o.near.lat === null ? both[1].Lat : o.near.lat;
+  const lon = o.near.lat === null ? both[1].Lon : o.near.lon;
+  const meeting = {
+    Event_Title: (both[1].Account_Name.name || "Customer").slice(0, 180) + UNPLANNED + "Calibrations & Controls",
+    Start_DateTime: zohoTime(o.start), End_DateTime: zohoTime(o.start + UNPLANNED_MIN * 60000),
+    Owner: { id: o.owner }, What_Id: { id: o.deal }, $se_module: "Deals", Meeting_Venue__s: "Client location",
+    Description: "Unplanned: added from the time log by the technician on site.", $send_notification: false
+  };
+  if (coordinate(lat) !== null && coordinate(lon) !== null) {
+    meeting.Lat = String(lat); meeting.Lon = String(lon); meeting.Venue = lat + ", " + lon;
+  }
+  const made = await call("POST", "v8/Events", { data: [meeting], trigger: [] });
+  const id = made[0] && made[0].code === "SUCCESS" && made[0].details && String(made[0].details.id || "");
+  if (!id) return { problem: "Zoho didn't accept the meeting" + (made[0] && made[0].message ? " (" + made[0].message + ")" : "") + ". Check your Zoho calendar before trying again." };
+  return { id: id };
 }
 
 // ---------- sending a job to Zoho ----------
@@ -950,6 +1015,20 @@ async function sendJob(o, call) {
   } catch (e) {
     result.warnings.push("The lines were sent, but they couldn't be checked. Look at Time / Parts on the deal.");
   }
+  if (o.meeting) {
+    try {
+      // From his first line on this job that day to the last, sent earlier or now.
+      const mine = before.filter(function (r) { return r.Technician === o.technician && r.Start && r.Stop && local(Date.parse(r.Start)).day === o.day; });
+      const from = Math.min.apply(null, o.lines.map(function (l) { return l.from; }).concat(mine.map(function (r) { return Date.parse(r.Start); })));
+      const to = Math.max.apply(null, o.lines.map(function (l) { return l.to; }).concat(mine.map(function (r) { return Date.parse(r.Stop); })));
+      const set = await call("PUT", "v8/Events/" + o.meeting, {
+        data: [{ Start_DateTime: zohoTime(from), End_DateTime: zohoTime(to), $send_notification: false }], trigger: []
+      });
+      if (!set[0] || set[0].code !== "SUCCESS") throw new Error("refused");
+    } catch (e) {
+      result.warnings.push("The lines were sent, but the unplanned meeting still shows its old times. Fix them on your Zoho calendar.");
+    }
+  }
   if (o.note) {
     try {
       const title = noteTitle(o.technician, o.day);
@@ -967,13 +1046,19 @@ async function sendJob(o, call) {
   return result;
 }
 
-async function zohoMeetings(ownerId, day, margin) {
+// Zoho's search can take a while to find a new meeting, so the ones just added
+// from this page (added: their ids) are read by id.
+async function zohoMeetings(ownerId, day, margin, added) {
   const start = dayStart(day) - (margin || 0);
   const end = dayStart(shiftDay(day, 1)) + (margin || 0);
   function iso(ms) { return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "+00:00"); }
   const criteria = "((Owner:equals:" + ownerId + ")and(Start_DateTime:between:" + iso(start - 7 * 86400000) + "," + iso(end) + "))";
-  return pickMeetings(await zohoGet("Events/search?per_page=200&criteria=" + encodeURIComponent(criteria) +
-    "&fields=" + encodeURIComponent("Event_Title,Start_DateTime,End_DateTime,What_Id,Lat,Lon")), start, end);
+  const fields = "&fields=" + encodeURIComponent("Event_Title,Start_DateTime,End_DateTime,What_Id,Lat,Lon,Owner");
+  const rows = await zohoGet("Events/search?per_page=200&criteria=" + encodeURIComponent(criteria) + fields);
+  const missing = (added || []).filter(function (id) { return !rows.some(function (r) { return String(r.id) === id; }); });
+  // One he deleted in Zoho isn't returned, so it goes away here too.
+  const more = missing.length ? (await zohoGet("Events?ids=" + missing.join(",") + fields)).filter(function (r) { return r.Owner && String(r.Owner.id) === ownerId; }) : [];
+  return pickMeetings(rows.concat(more), start, end);
 }
 
 // "44.98, -93.27" typed in an asset's Location Coordinates. Some hold an
@@ -1051,7 +1136,8 @@ function dealPicker(meetings, picked) {
 // Which job he is on, for a site with several. Nothing for a site with one.
 function jobsHtml(r, o) {
   const deals = dealsAt(r.site.meetings);
-  if (deals.length < 2) return "";
+  const more = deals.length && o.day === local(o.now).day ? "<p><a class=btn href=\"?add=" + esc(deals[0].dealId) + "\">Another job for this customer</a></p>" : "";
+  if (deals.length < 2) return r.visits.length ? more : "";
   const today = o.day === local(o.now).day;
   const picks = (o.picks || []).filter(function (x) { return deals.some(function (m) { return m.dealId === x.deal; }); });
   const split = splitJobs(r, o.picks);
@@ -1087,7 +1173,30 @@ function jobsHtml(r, o) {
     picks.forEach(function (x) { h += "<div class=wait><b>" + clock(x.start) + "</b><small>" + name(x.deal) + "</small>" + form(x) + "<button class=link data-jobremove=\"" + esc(x.id) + "\">Remove this one</button></div>"; });
     h += "</details>";
   }
-  return h + "<details><summary>" + (picks.length ? "Add a switch I missed" : "Add when I started a job") + "</summary>" + form(null) + "</details></div>";
+  return h + "<details><summary>" + (picks.length ? "Add a switch I missed" : "Add when I started a job") + "</summary>" + form(null) + "</details>" + more + "</div>";
+}
+
+// The customer's other open jobs, to add one that isn't on the calendar.
+function addHtml(o) {
+  const back = "<p><a class=btn href=\"?\">Back to today</a></p>";
+  let h = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">" +
+    "<meta name=robots content=noindex><title>Another job</title><style>" + STYLE + "</style></head><body><h1>Another job</h1>";
+  if (o.problem) return h + "<div class=\"box warn\">" + esc(o.problem) + "</div>" + back + "</body></html>";
+  h += "<p>" + esc(o.customer) + "</p>";
+  if (!o.jobs.length) return h + "<div class=box>This customer has no other open jobs in Zoho. If the work is new, the deal has to be made in Zoho first.</div>" + back + "</body></html>";
+  h += "<section class=waitform><p class=sub>Pick the job. It goes on your Zoho calendar as an unplanned meeting, and your time moves to it. The customer isn't notified.</p>" +
+    "<label>Started at<input type=time id=from value=\"" + hourMinute(o.now) + "\"></label>";
+  o.jobs.forEach(function (j) {
+    h += "<button class=job1 data-add=\"" + esc(j.id) + "\">" + esc(j.name) + "<small>" + esc(j.stage) + "</small></button>";
+  });
+  return h + "<p id=msg role=status></p></section><p class=sub>Not listed? The deal has to be made in Zoho first.</p>" + back + "<script nonce=\"" + o.nonce + "\">" +
+    "var msg=document.getElementById('msg'),all=Array.from(document.querySelectorAll('[data-add]'));function off(x){all.forEach(function(b){b.disabled=x})}" +
+    "all.forEach(function(b){b.onclick=function(){var f=document.getElementById('from').value;if(!f){msg.textContent='Fill in when you started.';return}" +
+    "if(!confirm('Add this to your Zoho calendar?\\n\\n'+b.firstChild.textContent))return;off(true);msg.textContent='Adding it to Zoho...';" +
+    "fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'zoho_add',near:'" + esc(o.near) + "',deal:b.dataset.add,from:f})})" +
+    ".then(function(r){return r.text().then(function(t){if(r.ok){location.href=location.pathname}else{off(false);msg.textContent=r.status===400?t:'Something went wrong. Check your Zoho calendar before trying again.'}})})" +
+    ".catch(function(){msg.textContent='The connection dropped. Check your Zoho calendar before trying again.'})}});" +
+    "</script></body></html>";
 }
 
 // The waiting lines and buttons under a job. Each wait has its own form right
@@ -1139,8 +1248,8 @@ function siteHtml(r, o) {
   let h = "<section>";
   s.meetings.forEach(function (m) {
     const planned = m.end - m.start;
-    h += "<h2>" + esc(m.title.split(" - ")[0]) + "</h2><p class=sub>" + esc(m.deal) + "<br>Planned " +
-      clock(m.start) + " to " + clock(m.end) + (planned < 57600000 ? " (" + length(planned) + ")" : "") + "</p>";
+    h += "<h2>" + esc(m.title.split(" - ")[0]) + "</h2><p class=sub>" + esc(m.deal) + "<br>" + (m.unplanned ? "Unplanned, added from the time log" : "Planned " +
+      clock(m.start) + " to " + clock(m.end) + (planned < 57600000 ? " (" + length(planned) + ")" : "")) + "</p>";
   });
   s.places.forEach(function (p) {
     h += "<h2>" + esc(p.name) + "</h2><p class=sub>Test place <button class=link data-remove=\"" + esc(p.key) + "\">Remove</button></p>";
@@ -1252,6 +1361,7 @@ function sendHtml(o) {
   } else {
     h += "<div class=waitform><label>Deal note (for CAC, not on the invoice). Leave empty for none.<textarea id=note rows=7 maxlength=2000>" + esc(o.note) + "</textarea></label></div>";
   }
+  if (o.unplanned) h += "<p class=sub>This job is an unplanned meeting on your Zoho calendar. Sending also sets that meeting to these times.</p>";
   h += "<p id=sum></p>" + (o.rateNote ? "<p class=sub>" + esc(o.rateNote) + "</p>" : "") +
     "<button class=main id=go>Send to Zoho</button><p id=msg role=status></p></section>" + back;
   return h + "<script nonce=\"" + o.nonce + "\">" +
@@ -1411,7 +1521,7 @@ function pageHtml(o) {
   });
   h += "</table></details><details><summary>Phone setup</summary><p>Install OwnTracks first, then tap this on the phone that will be tracked.</p>" +
     "<p><a class=btn href=\"" + esc(o.setup) + "\">Set up OwnTracks</a></p></details>";
-  h += "<p class=sub>Nothing goes to Zoho until you review a job and tap Send to Zoho. No one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, around your Zoho job meetings on any day, and after you tap I'm working now. They are deleted after " + KEEP_DAYS + " days.</p>";
+  h += "<p class=sub>Nothing goes to Zoho until you tap Send to Zoho or add another job. No one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, around your Zoho job meetings on any day, and after you tap I'm working now. They are deleted after " + KEEP_DAYS + " days.</p>";
   return h + "<script src=\"/src/vendor/leaflet/leaflet.js\" nonce=\"" + o.nonce + "\"></script><script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg');" +
     "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.';alert('That did not save. Try again.');document.querySelectorAll('[data-remove]').forEach(function(b){b.textContent='Remove'})})}" +
@@ -1500,10 +1610,22 @@ async function readSent(store, user, day, recent) {
   return sent;
 }
 
+// Meetings added from this page: added/<user>/<day>/<event>_<deal>
+async function readAdded(store, user, day, event) {
+  const m = /(?:^|;\s*)tt_added=([0-9_.-]*)/.exec((event.headers && event.headers.cookie) || "");
+  const recent = (m ? m[1].split(".") : []).filter(function (x) { return x.indexOf(day + "_") === 0; }).map(function (x) { return x.slice(day.length + 1); });
+  const lines = (await listKeys(store, "added/" + user + "/" + day + "/")).map(function (k) { return k.split("/").pop(); }).concat(recent);
+  return Array.from(new Set(lines)).filter(function (x) { return /^\d+_\d+$/.test(x); }).map(function (x) { return { id: x.split("_")[0], deal: x.split("_")[1] }; });
+}
+
+async function dayMeetings(store, user, day, event) {
+  return zohoMeetings(PEOPLE[user].id, day, 0, (await readAdded(store, user, day, event)).map(function (x) { return x.id; }));
+}
+
 // One day's visits, matched to Zoho.
 async function readDay(store, user, day, now, event) {
   const points = (await listKeys(store, "point/" + user + "/" + day + "/")).map(readPointKey).filter(Boolean).sort(function (a, b) { return a.at - b.at; });
-  const meetings = await zohoMeetings(PEOPLE[user].id, day);
+  const meetings = await dayMeetings(store, user, day, event);
   await addRemoteSites(meetings, zohoGet);
   return {
     meetings: meetings, waits: await readWaits(store, user, day, recentWaits(event)), picks: await readPicks(store, user, day, recentPicks(event)),
@@ -1536,7 +1658,7 @@ async function sendPlan(d, dealId, day, now, technician, call) {
   });
   const weekend = /^S/.test(local(dayStart(day)).weekday);
   return {
-    deal: dealId, dealName: deal.Deal_Name || "", stage: deal.Stage, kind: kind, price: read[1], deals: ids.length, source: split.source, early: split.early, lines: lines,
+    deal: dealId, dealName: deal.Deal_Name || "", stage: deal.Stage, kind: kind, price: read[1], deals: ids.length, source: split.source, early: split.early, unplanned: r.site.meetings.some(function (m) { return m.dealId === dealId && m.unplanned; }), lines: lines,
     rows: deal.Time_Tracker.filter(function (x) { return x.Start && local(Date.parse(x.Start)).day === day; }),
     unsure: r.visits.some(function (v) { return v.arriveUnsure || v.leaveUnsure || v.left === null; }),
     away: r.gaps.filter(function (g) { return g.ms > g.counted; }).map(function (g) {
@@ -1568,10 +1690,12 @@ async function sendAction(store, who, msg, event, now) {
   if (checked.problem) return refuse(checked.problem);
   let done;
   try {
-    const deals = (await zohoMeetings(PEOPLE[who.user].id, msg.day)).map(function (m) { return m.dealId; }).filter(function (id, i, all) { return id && all.indexOf(id) === i; });
+    const meetings = await dayMeetings(store, who.user, msg.day, event);
+    const deals = meetings.map(function (m) { return m.dealId; }).filter(function (id, i, all) { return id && all.indexOf(id) === i; });
     if (deals.indexOf(String(msg.deal)) < 0) return refuse("That job isn't on your calendar for this day.");
+    const unplanned = meetings.filter(function (m) { return m.dealId === String(msg.deal); });
     done = await sendJob({
-      deal: String(msg.deal), otherDeals: deals.filter(function (id) { return id !== String(msg.deal); }), lines: checked.lines, day: msg.day,
+      meeting: unplanned.length === 1 && unplanned[0].unplanned ? unplanned[0].id : "", deal: String(msg.deal), otherDeals: deals.filter(function (id) { return id !== String(msg.deal); }), lines: checked.lines, day: msg.day,
       note: String(msg.note || "").trim().slice(0, 2000), technician: PEOPLE[who.user].technician
     }, zohoCall);
   } catch (e) {
@@ -1587,18 +1711,72 @@ async function sendAction(store, who, msg, event, now) {
   });
 }
 
+async function showAdd(store, who, event, now, near) {
+  const day = local(now).day;
+  const nonce = crypto.randomBytes(16).toString("base64");
+  let o;
+  try {
+    const meetings = await dayMeetings(store, who.user, day, event);
+    o = meetings.some(function (m) { return m.dealId === near; }) ? await openJobs(near, meetings, zohoCall) : { problem: "That job isn't on your calendar today." };
+  } catch (e) {
+    o = { problem: "Couldn't read this customer's jobs from Zoho: " + e.message + ". Refresh to try again." };
+  }
+  return answer(200, "text/html; charset=utf-8", addHtml(Object.assign(o, { near: near, now: now, nonce: nonce })), {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  });
+}
+
+async function addAction(store, who, msg, event, now) {
+  const day = local(now).day;
+  const refuse = function (text) { return answer(400, "text/plain; charset=utf-8", text); };
+  const deal = String(msg.deal || "");
+  if (!/^\d{1,25}$/.test(deal)) return refuse("Pick a job.");
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(msg.from || "")) return refuse("Fill in when you started.");
+  const start = localTime(day, msg.from);
+  if (start > now) return refuse("That time hasn't happened yet.");
+  const recent = recentPicks(event);
+  const recentWait = recentWaits(event);
+  let added = "";
+  try {
+    const meetings = await dayMeetings(store, who.user, day, event);
+    const near = meetings.find(function (m) { return m.dealId === String(msg.near); });
+    if (!near) return refuse("That job isn't on your calendar today.");
+    // Already there, from a double tap or from the office: only his time moves.
+    if (!meetings.some(function (m) { return m.dealId === deal; })) {
+      const made = await addMeeting({ near: near, deal: deal, start: start, owner: PEOPLE[who.user].id }, zohoCall);
+      if (made.problem) return refuse(made.problem);
+      added = made.id + "_" + deal;
+    }
+  } catch (e) {
+    return refuse(e.message + ". Check your Zoho calendar before trying again.");
+  }
+  if (added) await store.set("added/" + who.user + "/" + day + "/" + added, "1");
+  for (const w of (await readWaits(store, who.user, day, recentWait)).filter(function (x) { return !x.end && x.deal !== deal; })) {
+    await saveWait(store, who.user, Object.assign({}, w, { end: Math.max(start, w.start + 60000) }), now, recentWait);
+  }
+  await pickAction(store, who.user, { action: "job_save", day: day, deal: deal, from: msg.from }, now, recent, recentWait);
+  const old = /(?:^|;\s*)tt_added=([0-9_.-]*)/.exec((event.headers && event.headers.cookie) || "");
+  const done = answer(200, "application/json", "{\"ok\":true}");
+  done.multiValueHeaders = { "Set-Cookie": [
+    "tt_added=" + (old ? old[1].split(".").filter(Boolean) : []).concat(added ? day + "_" + added : []).slice(-8).join(".") + "; Max-Age=600; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict",
+    rememberPicks(recent), rememberWaits(recentWait)["Set-Cookie"]] };
+  return done;
+}
+
 async function showPage(store, who, event, now) {
   const asked = (event.queryStringParameters || {}).day;
   const today = local(now).day;
   const day = isDay(asked) && asked <= today ? asked : today;
   const send = String((event.queryStringParameters || {}).send || "");
   if (/^\d{1,25}$/.test(send)) return showSend(store, who, event, now, day, send);
+  const add = String((event.queryStringParameters || {}).add || "");
+  if (/^\d{1,25}$/.test(add)) return showAdd(store, who, event, now, add);
   const allPoints = await listKeys(store, "point/" + who.user + "/");
   const oldest = shiftDay(today, -KEEP_DAYS);
   await Promise.all(allPoints.filter(function (k) { return k.split("/")[2] < oldest; }).map(function (k) { return store.delete(k); }));
   const points = allPoints.filter(function (k) { return k.split("/")[2] === day; }).map(readPointKey).filter(Boolean)
     .sort(function (a, b) { return a.at - b.at; });
-  const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).concat(await listKeys(store, "waitnote/" + who.user + "/"), await listKeys(store, "sent/" + who.user + "/"), await listKeys(store, "job/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
+  const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).concat(await listKeys(store, "waitnote/" + who.user + "/"), await listKeys(store, "sent/" + who.user + "/"), await listKeys(store, "job/" + who.user + "/"), await listKeys(store, "added/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
   await Promise.all(oldWaits.map(function (k) { return store.delete(k); }));
   const oldOther = (await listKeys(store, "plan/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; })
     .concat((await listKeys(store, "shift/" + who.user + "/")).filter(function (k) { return Number(k.split("/")[2].split("_")[0]) < now - KEEP_DAYS * 86400000; }));
@@ -1610,7 +1788,7 @@ async function showPage(store, who, event, now) {
   const contact = await store.get("contact/" + who.user);
   let meetings = [];
   let zohoError = "";
-  try { meetings = await zohoMeetings(PEOPLE[who.user].id, day); } catch (e) { zohoError = e.message; }
+  try { meetings = await dayMeetings(store, who.user, day, event); } catch (e) { zohoError = e.message; }
   let assetError = "";
   try { await addRemoteSites(meetings, zohoGet); } catch (e) { assetError = e.message; }
   const found = analyze(points, buildSites(meetings, places), now);
@@ -1661,10 +1839,11 @@ async function handler(event) {
       if (problem) return answer(400, "text/plain; charset=utf-8", problem);
       const done = answer(200, "application/json", "{\"ok\":true}");
       done.multiValueHeaders = { "Set-Cookie": [
-        "tt_jobs=" + recent.slice(-15).join(".") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict",
+        rememberPicks(recent),
         rememberWaits(recentWait)["Set-Cookie"]] };
       return done;
     }
+    if (msg.action === "zoho_add") return addAction(store, who, msg, event, now);
     if (msg.action === "zoho_send") return sendAction(store, who, msg, event, now);
     if (msg.action === "shift_start" || msg.action === "shift_stop") {
       const recent = recentShifts(event);
@@ -1694,6 +1873,6 @@ exports._test = {
   analyze: analyze, readCoordinates: readCoordinates, addRemoteSites: addRemoteSites, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
   pointKey: pointKey, readPointKey: readPointKey, saveWait: saveWait, readWaits: readWaits, waitAction: waitAction, waitingTime: waitingTime, scheduledStart: scheduledStart, localTime: localTime, hourMinute: hourMinute,
   readShifts: readShifts, runningShift: runningShift, shiftAction: shiftAction, meetingWindows: meetingWindows,
-  readPicks: readPicks, pickAction: pickAction, splitJobs: splitJobs, onTheJob: onTheJob, draftLines: draftLines, dealKind: dealKind, draftNote: draftNote, readLines: readLines, zohoTime: zohoTime, sendJob: sendJob, sendPlan: sendPlan, sendHtml: sendHtml,
+  openJobs: openJobs, addMeeting: addMeeting, addHtml: addHtml, readPicks: readPicks, pickAction: pickAction, splitJobs: splitJobs, onTheJob: onTheJob, draftLines: draftLines, dealKind: dealKind, draftNote: draftNote, readLines: readLines, zohoTime: zohoTime, sendJob: sendJob, sendPlan: sendPlan, sendHtml: sendHtml,
   setupLink: setupLink, mapData: mapData, pageHtml: pageHtml
 };
