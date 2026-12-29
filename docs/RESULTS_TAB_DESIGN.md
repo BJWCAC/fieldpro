@@ -3,7 +3,7 @@
 The **Results** tab is where a technician enters calibration results at the instrument and CapStone writes them to the existing Zoho result modules. It is not a new CRM module.
 
 ```text
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 Status: Proposed — first slice is Certificates only
 Related: docs/CAPSTONE_DEVELOPMENT_RULES.md (Future tab rule), docs/WO_TAB_DESIGN.md (Model)
 Screens: https://claude.ai/artifact/DtrWFvwTLvbBQbTZPmnPsd (8 screens plus 3b, sample data)
@@ -496,11 +496,46 @@ The phone can't tell which meter a tech is standing at, so the split comes from 
 - **One asset at a time per tech.** Starting a second result moves the time to it. **Submit** stops it.
 - **Going back to a result in progress** moves the time back at the first change made in it (a reading, a photo, a setup choice). Only looking at it does nothing.
 - **Lunch and other time away come out,** using the tracker.
-- **Whatever is left is `Not on an asset`:** setup, talking with the customer, driving between sites. Assets plus that line always equal the job's total, so nothing is counted twice.
+- **Whatever is left is `Not on an asset`:** setup, talking with the customer, driving between sites. Assets, waiting on the customer, and that line always equal the job's total, so nothing is counted twice.
 - **Two techs on one asset:** both techs' minutes are added.
 - **Stored in one new number field, Actual Minutes, on the deal's asset row** (`Assets_and_Checklist`), beside the result link. One field there covers certificates, Result 1, drawdowns, and jobs with no result. It is written with the row link, under the same one-row-then-check rule. Not made; needs Brad's approval.
 - **Planned is 45 minutes per asset today.** Once there is enough history, the report shows the real average by type of instrument, and Brad can plan with those.
 - **Until this is built:** job total ÷ number of assets gives an average per asset, and jobs with remote sites already show time at each site.
+
+### Waiting on the customer (Brad, 2026-12-29; built on the time log page, not in CapStone yet)
+
+The process isn't running, the meter isn't up to temperature, the operator isn't there. Brad wants this time shown separately, because it may be billed.
+
+**Where each part lives once the two are joined.** Techs open one app, CapStone.
+
+| Part | Where |
+|---|---|
+| Arrive, leave, drive | OwnTracks on the phone. A web app can't follow location while it is closed or in a pocket. |
+| Waiting on customer | CapStone, on the Results tab |
+| Time per asset | CapStone, **Start Certificate** to **Submit** |
+| Lunch and gap questions | CapStone, plus the Cliq reminder |
+| Everyone's day, with the map | The time log page (`netlify/functions/time-tracker.js`), for Brad and Garrett |
+
+**Leave room for it now.** Screens 1 and 3 to 7 keep a one-line spot at the top, above the status line, for **Waiting on customer**. Don't put anything else there. While a wait runs, the spot shows since when, the reason, and **Ready to work**.
+
+**Rules**
+
+- Same reasons as the time log page: Process not running, Not up to temperature, Operator not available, Lockout or permit, No access to the meter, Other.
+- One wait at a time per tech. A new reason ends the one before it. It can be added, fixed or removed afterward.
+- With an asset in progress, the wait belongs to that asset. With none, it belongs to the job.
+- **Waiting is not asset time.** It pauses the asset's time, which goes on when the tech taps **Ready to work**. The job's total becomes: assets + waiting + `Not on an asset`.
+- Entering a reading while a wait is running asks `Still waiting?`. It never blocks the reading.
+- Never stopped: it ends when he leaves the job.
+- Saved on the phone first and sent later, so it works with no signal. The time is the tap, not the upload.
+- Internal only: never on a certificate, a report or a customer copy.
+
+**One record, not two.** CapStone sends waits to the time log's store and reads them from there, so both show the same thing. The function already has the start, stop, fix and remove steps; it needs an asset id, the phone's own times, and a way to ignore a wait sent twice.
+
+**Needed first: each tech signs in as himself.** The time log has one user, Brad. A name picked from a list in CapStone isn't enough for hours that may be billed.
+
+**Billing (proposed, not decided by Brad):** hourly jobs bill waiting at the normal rate on its own line. Per-meter calibrations include the first 30 minutes per visit and bill the rest, once the quote terms say so. Nothing is billed by itself.
+
+**Order:** finish testing the tracker alone, and finish the Results screens as planned. Join them after both work.
 
 ### Cert review time (Brad, 2026-12-27)
 
@@ -709,6 +744,7 @@ Add `tests/results-tab.js` and add it to the Testing rules list. It must cover:
 - a retried save with a stored id updates and does not create
 - start and finish times: an offline submit keeps the time it was tapped, not the upload time; a retry or a correction changes neither; **Save draft** sets no finish; doing a calibration writes no Time / Parts row
 - time per asset: opening, scanning or viewing an asset changes no time; Start Certificate starts it, with or without signal; starting a second stops the first; the first change in a result in progress moves the time back; time away is taken out; assets plus `Not on an asset` equals the job total
+- waiting: pauses the asset's time and never adds to the job's total; one at a time; works offline and keeps the tap time; sent twice counts once; a reading during a wait asks but never blocks; never on a customer copy
 - Cert review: changing a submitted result adds one `Cert review` row; opening one without a change, or while that person's clock is running on the deal, adds none; a retry never adds a second
 - filename rule is stable across a retake
 - two phones: two results saved at the same moment on different assets of one deal both end up linked; a stale write that blanks a link is repaired on the next deal open
