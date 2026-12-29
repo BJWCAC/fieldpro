@@ -547,7 +547,7 @@ Checked in Zoho 2026-12-27:
 - Two deals at one site: use the deal the results belong to instead of asking the tech.
 - Time away: a result finished while the phone shows him away means the location needs a second look.
 - Job complete question: fill in the answer when every asset on the deal is done.
-- In-house work: opening an asset starts the clock, since the phone can't tell what is on the bench. The clock would still be the one Time / Parts row, not a second one.
+- In-house work: starting a result (Start Certificate) starts the clock, since the phone can't tell what is on the bench. The clock would still be the one Time / Parts row, not a second one.
 
 ### Zoho change needed (not made; needs Brad's approval)
 
