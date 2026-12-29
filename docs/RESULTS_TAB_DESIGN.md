@@ -521,6 +521,7 @@ The process isn't running, the meter isn't up to temperature, the operator isn't
 **Rules**
 
 - Same reasons as the time log page: Process not running, Not up to temperature, Operator not available, Lockout or permit, No access to the meter, Other.
+- An optional note, up to 500 characters: who he spoke with, what wasn't ready.
 - One wait at a time per tech. A new reason ends the one before it. It can be added, fixed or removed afterward.
 - With an asset in progress, the wait belongs to that asset. With none, it belongs to the job.
 - **Waiting is not asset time.** It pauses the asset's time, which goes on when the tech taps **Ready to work**. The job's total becomes: assets + waiting + `Not on an asset`.
@@ -533,7 +534,7 @@ The process isn't running, the meter isn't up to temperature, the operator isn't
 
 **Needed first: each tech signs in as himself.** The time log has one user, Brad. A name picked from a list in CapStone isn't enough for hours that may be billed.
 
-**Billing:** the first **15 minutes** of waiting are included (Brad, 2026-12-29), counted per job per day. Still proposed: hourly jobs bill waiting at the normal rate on its own line, and per-meter calibrations bill what is past the 15 minutes once the quote terms say so. Nothing is billed by itself.
+**Billing:** the first **15 minutes** of waiting are included (Brad, 2026-12-29), counted per job per day. When he arrives early, what is past the 15 minutes counts from the scheduled time, while the full wait is still kept (2026-12-29). Still proposed: hourly jobs bill waiting at the normal rate on its own line, and per-meter calibrations bill what is past the 15 minutes once the quote terms say so. Nothing is billed by itself.
 
 **Order:** finish testing the tracker alone, and finish the Results screens as planned. Join them after both work.
 
