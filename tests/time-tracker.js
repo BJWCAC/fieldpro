@@ -305,6 +305,24 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert.strictEqual(await t.waitAction(store, "brad", { action: "wait_stop", id: w[0].id }, at(10, 45)), "");
     w = await t.readWaits(store, "brad", DAY); assert.strictEqual(w.length, 2); assert(w.every(function (x) { return x.end === at(10, 45); }));
   });
+  await test("a wait shows right, and can be removed, while Netlify's list is a minute behind", async function () {
+    const real = t.folderStore(dir);
+    for (const b of (await real.list({ prefix: "wait/" })).blobs) await real.delete(b.key);
+    const h = { host: "x", authorization: auth("brad", "made-up-password-1"), "sec-fetch-site": "same-origin" };
+    let cookie = "";
+    const hide = async function () { for (const b of (await real.list({ prefix: "wait/" })).blobs) await real.delete(b.key); }; // not listed yet
+    const press = async function (m) {
+      const r = await call("POST", { headers: Object.assign({ cookie: cookie }, h), body: JSON.stringify(m) });
+      if (r.headers["Set-Cookie"]) cookie = r.headers["Set-Cookie"].split(";")[0];
+      await hide();
+      return r.statusCode;
+    };
+    const running = async function () { return (await call("GET", { headers: Object.assign({ cookie: cookie }, h) })).body.indexOf("Waiting on the customer since") > 0; };
+    assert.strictEqual(await press({ action: "wait_start", deal: "1", reason: 0 }), 200); assert(await running());
+    const id = cookie.split("=")[1].split("_")[1];
+    assert.strictEqual(await press({ action: "wait_remove", id: id }), 200); assert(!(await running()));
+    cookie = "tt_waits=junk_1_2.9_x"; assert(!(await running()));
+  });
   await test("waiting shows what is past the 15 minutes included", function () {
     const show = function (to) {
       const pts = [point(9, 0), point(11, 0)];

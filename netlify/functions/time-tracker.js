@@ -340,20 +340,32 @@ async function readPlaces(store, user) {
 const WAIT_REASONS = ["Process not running", "Not up to temperature", "Operator not available", "Lockout or permit", "No access to the meter", "Other"];
 
 // Nothing is ever overwritten: each change is a new entry holding the whole
-// line, and the newest one counts. A new entry shows right away, while Netlify
-// can take a minute to show a changed or deleted one.
+// line, and the newest one counts. Netlify can take a minute to list a new
+// entry, so the browser also carries the last few changes (recent) and they are
+// read together. Without that, a change looks like it didn't work.
 //   wait/<user>/<day>/<saved>_<id>_<deal>_<start>_<end, 0 while waiting>_<reason>_<1 when removed>
-async function saveWait(store, user, w, now) {
-  await store.set("wait/" + user + "/" + local(w.start).day + "/" +
-    [now, w.id, w.deal, w.start, w.end || 0, w.reason, w.gone ? 1 : 0].join("_"), "1");
+async function saveWait(store, user, w, now, recent) {
+  const line = [now, w.id, w.deal, w.start, w.end || 0, w.reason, w.gone ? 1 : 0].join("_");
+  await store.set("wait/" + user + "/" + local(w.start).day + "/" + line, "1");
+  if (recent) recent.push(line);
 }
 
-async function readWaits(store, user, day) {
+function recentWaits(event) {
+  const m = /(?:^|;\s*)tt_waits=([0-9_.-]*)/.exec((event.headers && event.headers.cookie) || "");
+  return m ? m[1].split(".").filter(Boolean) : [];
+}
+
+function rememberWaits(recent) {
+  return { "Set-Cookie": "tt_waits=" + recent.slice(-15).join(".") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict" };
+}
+
+async function readWaits(store, user, day, recent) {
   const newest = {};
-  (await listKeys(store, "wait/" + user + "/" + day + "/")).forEach(function (key) {
-    const f = key.split("/").pop().split("_");
+  const lines = (await listKeys(store, "wait/" + user + "/" + day + "/")).map(function (key) { return key.split("/").pop(); });
+  lines.concat(recent || []).forEach(function (line) {
+    const f = line.split("_");
     const w = { saved: Number(f[0]), id: f[1], deal: f[2], start: Number(f[3]), end: Number(f[4]), reason: Number(f[5]), gone: f[6] === "1" };
-    if (f.length !== 7 || !isFinite(w.start) || !WAIT_REASONS[w.reason]) return;
+    if (f.length !== 7 || !(w.start > 0) || !isFinite(w.end) || !isFinite(w.saved) || !WAIT_REASONS[w.reason] || local(w.start).day !== day) return;
     if (!newest[w.id] || newest[w.id].saved < w.saved) newest[w.id] = w;
   });
   return Object.keys(newest).map(function (id) { return newest[id]; }).filter(function (w) { return !w.gone; })
@@ -385,19 +397,19 @@ function waitingTime(result, waits, now) {
 }
 
 // Returns an error to show, or "" when saved.
-async function waitAction(store, user, msg, now) {
+async function waitAction(store, user, msg, now, recent) {
   const day = isDay(msg.day) ? msg.day : local(now).day;
   if (day > local(now).day || day < shiftDay(local(now).day, -KEEP_DAYS)) return "That day can't be changed.";
-  const waits = await readWaits(store, user, day);
+  const waits = await readWaits(store, user, day, recent);
   const old = waits.find(function (w) { return w.id === String(msg.id || ""); });
   if (msg.action === "wait_stop" || msg.action === "wait_remove") {
     if (!old) return "That waiting time isn't there anymore. Refresh the page.";
     if (msg.action === "wait_remove") {
-      await saveWait(store, user, Object.assign({}, old, { gone: true }), now);
+      await saveWait(store, user, Object.assign({}, old, { gone: true }), now, recent);
       return "";
     }
     // "Ready to work" ends every wait still running, so none is left behind.
-    for (const w of waits.filter(function (x) { return !x.end; })) await saveWait(store, user, Object.assign({}, w, { end: now }), now);
+    for (const w of waits.filter(function (x) { return !x.end; })) await saveWait(store, user, Object.assign({}, w, { end: now }), now, recent);
     return "";
   }
   const deal = String(msg.deal || "");
@@ -409,8 +421,8 @@ async function waitAction(store, user, msg, now) {
     const id = [Math.floor(now / 60000), deal, reason].join("-");
     const running = waits.filter(function (x) { return !x.end; });
     if (running.some(function (w) { return w.deal === deal && w.reason === reason; })) return "";
-    for (const w of running) await saveWait(store, user, Object.assign({}, w, { end: now }), now);
-    await saveWait(store, user, { id: id, deal: deal, start: now, end: 0, reason: reason }, now);
+    for (const w of running) await saveWait(store, user, Object.assign({}, w, { end: now }), now, recent);
+    await saveWait(store, user, { id: id, deal: deal, start: now, end: 0, reason: reason }, now, recent);
     return "";
   }
   if (msg.action === "wait_save") {
@@ -421,7 +433,7 @@ async function waitAction(store, user, msg, now) {
     if (!end && start > now) return "The start time hasn't happened yet.";
     if (end && end <= start) return "The end time has to be after the start time.";
     if (end > now + 60000) return "The end time hasn't happened yet.";
-    await saveWait(store, user, { id: old ? old.id : String(now), deal: deal, start: start, end: end, reason: reason }, now);
+    await saveWait(store, user, { id: old ? old.id : String(now), deal: deal, start: start, end: end, reason: reason }, now, recent);
     return "";
   }
   return "Unknown action.";
@@ -896,7 +908,7 @@ async function showPage(store, who, event, now) {
     .sort(function (a, b) { return a.at - b.at; });
   const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
   await Promise.all(oldWaits.map(function (k) { return store.delete(k); }));
-  const waits = await readWaits(store, who.user, day);
+  const waits = await readWaits(store, who.user, day, recentWaits(event));
   const removed = justRemoved(event);
   const places = (await readPlaces(store, who.user)).filter(function (p) { return removed.indexOf(placeCode(p.key)) < 0; });
   const contact = await store.get("contact/" + who.user);
@@ -942,8 +954,9 @@ async function handler(event) {
       return answer(200, "application/json", "{\"ok\":true}", rememberRemoved(justRemoved(event).filter(function (c) { return c !== placeCode(key); })));
     }
     if (String(msg.action).indexOf("wait_") === 0) {
-      const problem = await waitAction(store, who.user, msg, now);
-      return problem ? answer(400, "text/plain; charset=utf-8", problem) : answer(200, "application/json", "{\"ok\":true}");
+      const recent = recentWaits(event);
+      const problem = await waitAction(store, who.user, msg, now, recent);
+      return problem ? answer(400, "text/plain; charset=utf-8", problem) : answer(200, "application/json", "{\"ok\":true}", rememberWaits(recent));
     }
     if (msg.action === "remove_place" && String(msg.key).indexOf("place/" + who.user + "/") === 0) {
       await store.delete(msg.key);
