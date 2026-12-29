@@ -479,7 +479,7 @@ Brad wants actual time compared with planned time on every meeting. Two parts, t
 
 ### What Results saves
 
-- **Work Started:** when the tech first opens the asset in Results. The draft already keeps this on the phone as `created` (v415).
+- **Work Started:** when the tech taps **Start Certificate** (or Start for the other result types), saved on the phone at that moment. The draft's `created` (v415) is not this: it is set when the asset is opened, so the build needs its own saved time.
 - **Work Finished:** when the tech taps **Submit certificate**, even with no signal. Not the upload time, which can be hours later.
 - Both are saved to the phone first, then sent in the same save as the result. They are sent as a time with its offset, so they read right in Zoho.
 - Set once. A retry, a later correction, or an office edit never changes either one. Correction time is kept separately (Cert review time).
@@ -491,7 +491,10 @@ Brad wants actual time compared with planned time on every meeting. Two parts, t
 
 The phone can't tell which meter a tech is standing at, so the split comes from Results.
 
-- **One asset at a time per tech.** Opening an asset in Results starts its time. Opening another one moves the time to that one. **Submit** stops it. Opening the first one again adds to it. No extra button.
+- **It starts at `Start Certificate`** (screen 2; the same button for Result 1 and LS Drawdown), not when the asset is opened (Brad, 2026-12-28). Opening, scanning or looking at an asset never starts, stops or moves any time.
+- **The tap on the phone is what counts,** not when the certificate reaches Zoho. That can be much later: Zoho gets it after the first confirmed reading, or once there is signal.
+- **One asset at a time per tech.** Starting a second result moves the time to it. **Submit** stops it.
+- **Going back to a result in progress** moves the time back at the first change made in it (a reading, a photo, a setup choice). Only looking at it does nothing.
 - **Lunch and other time away come out,** using the tracker.
 - **Whatever is left is `Not on an asset`:** setup, talking with the customer, driving between sites. Assets plus that line always equal the job's total, so nothing is counted twice.
 - **Two techs on one asset:** both techs' minutes are added.
@@ -705,7 +708,7 @@ Add `tests/results-tab.js` and add it to the Testing rules list. It must cover:
 - create sends `Name` = the asset's name and `Cert_Status` = `Draft`; submit, online or after an offline submit, is a separate update to `Submitted`
 - a retried save with a stored id updates and does not create
 - start and finish times: an offline submit keeps the time it was tapped, not the upload time; a retry or a correction changes neither; **Save draft** sets no finish; doing a calibration writes no Time / Parts row
-- time per asset: opening a second asset stops the first; reopening adds; time away is taken out; assets plus `Not on an asset` equals the job total
+- time per asset: opening, scanning or viewing an asset changes no time; Start Certificate starts it, with or without signal; starting a second stops the first; the first change in a result in progress moves the time back; time away is taken out; assets plus `Not on an asset` equals the job total
 - Cert review: changing a submitted result adds one `Cert review` row; opening one without a change, or while that person's clock is running on the deal, adds none; a retry never adds a second
 - filename rule is stable across a retake
 - two phones: two results saved at the same moment on different assets of one deal both end up linked; a stale write that blanks a link is repaired on the next deal open
