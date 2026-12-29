@@ -13,9 +13,10 @@
 // password (HTTP Basic). The password is the Netlify environment variable
 // TIME_TRACKER_PASSWORD. Never put it in this repository, which is public.
 //
-// Privacy: locations are saved Monday to Friday between WORK_START and
-// WORK_END only. Outside those hours only "the phone checked in at 8:12 PM" is
-// kept, with no location. Locations are deleted after KEEP_DAYS.
+// Privacy: a location is saved only for work time (see isTracked): Monday to
+// Friday between WORK_START and WORK_END, around a Zoho meeting on any day, or
+// after "I'm working now" was tapped. Otherwise only "the phone checked in at
+// 8:12 PM" is kept, with no location. Locations are deleted after KEEP_DAYS.
 
 const crypto = require("crypto");
 const fs = require("fs");
@@ -27,6 +28,11 @@ const STORE_NAME = "capstone-time-tracker";
 const TZ = "America/Chicago";
 const WORK_START = 6;        // 6:00 AM
 const WORK_END = 19;         // 7:00 PM
+const MEETING_MARGIN_H = 2;  // tracking starts this long before a meeting and ends this long after
+const SHIFT_MAX_H = 12;      // "I'm working now" turns itself off
+const ALL_DAY_H = 16;        // a longer meeting is an all-day entry: work hours count, not the night
+const LEAVING_MIN = 30;      // keep saving this long after he was last on site, to catch him leaving
+const PLAN_MIN = 30;         // how often the day's meetings are read again
 const KEEP_DAYS = 30;
 const SITE_RADIUS_M = 275;   // about 300 yards
 const JOB_RADIUS_M = 48300;   // 30 miles: an asset farther from the main site has bad coordinates
@@ -439,9 +445,92 @@ async function waitAction(store, user, msg, now, recent) {
   return "Unknown action.";
 }
 
+// ---------- working outside the usual hours ----------
+
+// shift/<user>/<saved>_<start>_<end, 0 while working>: the newest line for a
+// start counts. The browser carries the last changes, as for waiting.
+async function readShifts(store, user, recent) {
+  const newest = {};
+  const lines = (await listKeys(store, "shift/" + user + "/")).map(function (k) { return k.split("/").pop(); });
+  lines.concat(recent || []).forEach(function (line) {
+    const f = line.split("_").map(Number);
+    if (f.length !== 3 || !f.every(isFinite) || !(f[1] > 0)) return;
+    if (!newest[f[1]] || newest[f[1]].saved < f[0]) newest[f[1]] = { saved: f[0], start: f[1], end: f[2] };
+  });
+  return Object.keys(newest).map(function (k) {
+    const x = newest[k];
+    const limit = x.start + SHIFT_MAX_H * 3600000;
+    return { start: x.start, end: x.end ? Math.min(x.end, limit) : 0, limit: limit };
+  }).sort(function (a, b) { return a.start - b.start; });
+}
+
+function runningShift(shifts, now) {
+  return shifts.find(function (x) { return !x.end && now >= x.start && now < x.limit; });
+}
+
+async function shiftAction(store, user, msg, now, recent) {
+  const running = runningShift(await readShifts(store, user, recent), now);
+  if (msg.action === "shift_start" ? running : !running) return;
+  const line = msg.action === "shift_start" ? [now, now, 0].join("_") : [now, running.start, now].join("_");
+  await store.set("shift/" + user + "/" + line, "1");
+  recent.push(line);
+}
+
+function recentShifts(event) {
+  const m = /(?:^|;\s*)tt_shift=([0-9_.]*)/.exec((event.headers && event.headers.cookie) || "");
+  return m ? m[1].split(".").filter(Boolean) : [];
+}
+
+// When meetings turn tracking on, for one day.
+function meetingWindows(meetings, day) {
+  const margin = MEETING_MARGIN_H * 3600000;
+  return meetings.map(function (m) {
+    return m.end - m.start >= ALL_DAY_H * 3600000 ?
+      [localTime(day, String(WORK_START).padStart(2, "0") + ":00"), localTime(day, WORK_END + ":00")] :
+      [m.start - margin, m.end + margin];
+  });
+}
+
+// The day's meetings are kept for PLAN_MIN minutes, so a phone that checks in
+// every minute doesn't ask Zoho every minute.
+async function dayPlan(store, user, day, now, meetingsFor) {
+  const key = "plan/" + user + "/" + day;
+  let old = null;
+  try { old = JSON.parse(await store.get(key)); } catch (e) {}
+  if (old && now - old.at < PLAN_MIN * 60000) return old;
+  try {
+    const meetings = await meetingsFor(day);
+    const plan = {
+      at: now, windows: meetingWindows(meetings, day),
+      sites: meetings.filter(function (m) { return m.lat !== null; }).map(function (m) { return [m.lat, m.lon]; })
+    };
+    await store.set(key, JSON.stringify(plan));
+    return plan;
+  } catch (e) {
+    return old || { windows: [], sites: [] }; // Zoho is down: use what is known, and ask again at the next check-in
+  }
+}
+
+async function isTracked(store, user, p, now, meetingsFor) {
+  if (isWorkTime(p.at)) return true;
+  const inside = function (a, b) { return p.at >= a && p.at < b; };
+  if ((await readShifts(store, user)).some(function (x) { return inside(x.start, x.end || x.limit); })) return true;
+  if (!meetingsFor) return false;
+  const day = local(p.at).day;
+  const plan = await dayPlan(store, user, day, now, meetingsFor);
+  if (plan.windows.some(function (w) { return inside(w[0], w[1]); })) return true;
+  // Running late: still at the day's job, or just leaving it.
+  const onSite = function (x) { return plan.sites.some(function (s) { return meters(s[0], s[1], x.lat, x.lon) <= SITE_RADIUS_M; }); };
+  if (!plan.sites.length) return false;
+  if (onSite(p)) return true;
+  return (await listKeys(store, "point/" + user + "/" + day + "/")).map(readPointKey).some(function (x) {
+    return x && x.at <= p.at && p.at - x.at <= LEAVING_MIN * 60000 && onSite(x);
+  });
+}
+
 // ---------- the phone ----------
 
-async function saveLocation(store, user, msg, now) {
+async function saveLocation(store, user, msg, now, meetingsFor) {
   const lat = Number(msg.lat);
   const lon = Number(msg.lon);
   const fix = Number(msg.tst) * 1000;
@@ -451,8 +540,9 @@ async function saveLocation(store, user, msg, now) {
   const at = msg.t === "p" && made > fix ? made : fix;
   if (typeof msg.lat !== "number" || typeof msg.lon !== "number" || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
   if (!(at > now - KEEP_DAYS * 86400000) || at > now + 600000) return;
-  const work = isWorkTime(at);
-  if (work) await store.set(pointKey(user, { at: at, lat: lat, lon: lon, acc: Number(msg.acc) || 0 }), "1");
+  const point = { at: at, lat: lat, lon: lon, acc: Number(msg.acc) || 0 };
+  const work = await isTracked(store, user, point, now, meetingsFor);
+  if (work) await store.set(pointKey(user, point), "1");
   await store.set("contact/" + user, JSON.stringify({ at: now, saved: work }));
 }
 
@@ -524,9 +614,9 @@ async function zohoGet(pathAndQuery) {
   return JSON.parse(res.body).data || [];
 }
 
-async function zohoMeetings(ownerId, day) {
-  const start = dayStart(day);
-  const end = dayStart(shiftDay(day, 1));
+async function zohoMeetings(ownerId, day, margin) {
+  const start = dayStart(day) - (margin || 0);
+  const end = dayStart(shiftDay(day, 1)) + (margin || 0);
   function iso(ms) { return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "+00:00"); }
   const criteria = "((Owner:equals:" + ownerId + ")and(Start_DateTime:between:" + iso(start - 7 * 86400000) + "," + iso(end) + "))";
   return pickMeetings(await zohoGet("Events/search?per_page=200&criteria=" + encodeURIComponent(criteria) +
@@ -773,7 +863,7 @@ function pageHtml(o) {
     "small{display:block;font-weight:400;color:#52616f;font-size:14px}.pick{position:relative;cursor:pointer;white-space:nowrap}.pick svg{vertical-align:-3px}.pick:focus-within{outline:3px solid #0b5cad;outline-offset:2px}" +
     "#pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}nav a,.pick{white-space:nowrap;padding:10px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
     "button.link{border:0;padding:0 6px;min-height:0;text-decoration:underline;background:none}summary{padding:10px 0;cursor:pointer}" +
-    ".waiting{background:#fff1d6;border:2px solid #b04a00}h3{font-size:16px;margin:14px 0 4px}.wait{padding:8px 0;border-top:1px solid #d5dde4}.wait .link{padding:6px 12px 0 0}.main{background:#0b5cad;color:#fff;border-color:#0b5cad;width:100%;font-weight:600}" +
+    ".shift{border:2px solid #2c6e49}.waiting{background:#fff1d6;border:2px solid #b04a00}h3{font-size:16px;margin:14px 0 4px}.wait{padding:8px 0;border-top:1px solid #d5dde4}.wait .link{padding:6px 12px 0 0}.main{background:#0b5cad;color:#fff;border-color:#0b5cad;width:100%;font-weight:600}" +
     ".waitform{margin-top:12px}.waitform label{display:block;margin:0 0 10px;color:#52616f;font-size:15px}.waitform select,.waitform input:not([type=hidden]){display:block;width:100%;min-height:44px;margin-top:4px;padding:8px;font:17px system-ui,sans-serif;color:#17212b;background:#fff;border:1px solid #9fb0c0;border-radius:8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}" +
     ".tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs [aria-pressed=true]{background:#0b5cad;color:#fff;border-color:#0b5cad}[hidden]{display:none!important}" +
     "#map{height:58vh;min-height:320px;border-radius:8px;background:#e4e9ed;z-index:0}.dot,.num{display:inline-block;border-radius:99px;font-style:normal;color:#fff}.dot{width:12px;height:12px;margin:0 5px 0 8px}.dot:first-child{margin-left:0}" +
@@ -789,7 +879,15 @@ function pageHtml(o) {
   } else {
     const c = local(o.contact.at).day === today ? "today" : dayName(local(o.contact.at).day);
     h += "<div class=box>Phone last checked in " + esc(c) + " at " + clock(o.contact.at) + "." +
-      (o.contact.saved ? "" : " That was outside work hours, so its location was not saved.") + "</div>";
+      (o.contact.saved ? "" : " That was outside work time, so its location was not saved.") + "</div>";
+  }
+  if (o.day === today && o.shift) {
+    h += "<div class=\"box shift\"><b>Working since " + clock(o.shift.start) + "</b><p>Your location is being saved. It turns off by itself at " + clock(o.shift.limit) + ".</p>" +
+      "<button class=main data-shift=shift_stop>Done for the day</button></div>";
+  } else if (o.day === today && !isWorkTime(o.now)) {
+    h += "<div class=box><button class=main data-shift=shift_start>I'm working now</button><p class=sub>For work that isn't on your Zoho calendar. Saves your location until you tap Done for the day.</p></div>";
+  } else if (o.day === today) {
+    h += "<details class=box><summary>Working past 7 PM on something not on the calendar?</summary><button class=main data-shift=shift_start>I'm working now</button></details>";
   }
   const waiting = o.day === today && (o.waits || []).find(function (w) { return !w.end; });
   if (waiting) {
@@ -826,7 +924,7 @@ function pageHtml(o) {
   });
   h += "</table></details><details><summary>Phone setup</summary><p>Install OwnTracks first, then tap this on the phone that will be tracked.</p>" +
     "<p><a class=btn href=\"" + esc(o.setup) + "\">Set up OwnTracks</a></p></details>";
-  h += "<p class=sub>Log only. Nothing here is written to Zoho and no one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, and deleted after " + KEEP_DAYS + " days.</p>";
+  h += "<p class=sub>Log only. Nothing here is written to Zoho and no one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, around your Zoho job meetings on any day, and after you tap I'm working now. They are deleted after " + KEEP_DAYS + " days.</p>";
   return h + "<script src=\"/src/vendor/leaflet/leaflet.js\" nonce=\"" + o.nonce + "\"></script><script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg');" +
     "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.';alert('That did not save. Try again.');document.querySelectorAll('[data-remove]').forEach(function(b){b.textContent='Remove'})})}" +
@@ -837,6 +935,7 @@ function pageHtml(o) {
     "document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){b.textContent='Removing...';send({action:'remove_place',key:b.dataset.remove})}});" +
     "var day='" + o.day + "';function wait(b,x){b.day=day;if(x){x.disabled=true;x.textContent='Saving...'}var old=x&&x.dataset.t;function back(){if(x){x.disabled=false;x.textContent=old}}return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.ok?location.reload():r.text().then(function(t){back();alert(r.status===400?t:'That did not save. Write down the time and try again.')})}).catch(function(){back();alert('No connection, so that did not save. Write down the time and add it later.')})}" +
     "document.querySelectorAll('[data-wait]').forEach(function(f){f.onsubmit=function(e){e.preventDefault();var b={action:f.dataset.wait};new FormData(f).forEach(function(v,k){b[k]=v});var x=f.querySelector('button');x.dataset.t=x.textContent;wait(b,x)}});" +
+    "document.querySelectorAll('[data-shift]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:b.dataset.shift},b)}});" +
     "document.querySelectorAll('[data-waitstop]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:'wait_stop',id:b.dataset.waitstop},b)}});" +
     "document.querySelectorAll('[data-waitremove]').forEach(function(b){b.onclick=function(){if(confirm('Remove this waiting time?')){b.dataset.t=b.textContent;wait({action:'wait_remove',id:b.dataset.waitremove},b)}}});" +
     "document.querySelectorAll('[data-waitedit]').forEach(function(b){b.onclick=function(){var d=b.closest('section').querySelector('.waitadd'),f=d.querySelector('form');d.open=true;d.querySelector('summary').textContent='Fix waiting time';f.elements.to.required=!!b.dataset.to;f.querySelector('[data-running]').hidden=!!b.dataset.to;f.elements.id.value=b.dataset.waitedit;f.elements.deal.value=b.dataset.deal;f.reason.value=b.dataset.reason;f.from.value=b.dataset.from;f.to.value=b.dataset.to;d.scrollIntoView({block:'center'})}});" +
@@ -908,6 +1007,10 @@ async function showPage(store, who, event, now) {
     .sort(function (a, b) { return a.at - b.at; });
   const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
   await Promise.all(oldWaits.map(function (k) { return store.delete(k); }));
+  const oldOther = (await listKeys(store, "plan/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; })
+    .concat((await listKeys(store, "shift/" + who.user + "/")).filter(function (k) { return Number(k.split("/")[2].split("_")[0]) < now - KEEP_DAYS * 86400000; }));
+  await Promise.all(oldOther.map(function (k) { return store.delete(k); }));
+  const shift = runningShift(await readShifts(store, who.user, recentShifts(event)), now);
   const waits = await readWaits(store, who.user, day, recentWaits(event));
   const removed = justRemoved(event);
   const places = (await readPlaces(store, who.user)).filter(function (p) { return removed.indexOf(placeCode(p.key)) < 0; });
@@ -922,7 +1025,7 @@ async function showPage(store, who, event, now) {
   return answer(200, "text/html; charset=utf-8", pageHtml({
     user: who.user, day: day, now: now, nonce: nonce, points: points, meetings: meetings, zohoError: zohoError,
     contact: contact ? JSON.parse(contact) : null,
-    assetError: assetError, waits: waits, results: found.results, stops: found.stops,
+    assetError: assetError, waits: waits, shift: shift, results: found.results, stops: found.stops,
     setup: setupLink(who.user, who.password, event.headers.host)
   }), {
     // The map pictures come from OpenStreetMap, which requires the site's name (never the full address).
@@ -958,6 +1061,13 @@ async function handler(event) {
       const problem = await waitAction(store, who.user, msg, now, recent);
       return problem ? answer(400, "text/plain; charset=utf-8", problem) : answer(200, "application/json", "{\"ok\":true}", rememberWaits(recent));
     }
+    if (msg.action === "shift_start" || msg.action === "shift_stop") {
+      const recent = recentShifts(event);
+      await shiftAction(store, who.user, msg, now, recent);
+      return answer(200, "application/json", "{\"ok\":true}", {
+        "Set-Cookie": "tt_shift=" + recent.slice(-6).join(".") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict"
+      });
+    }
     if (msg.action === "remove_place" && String(msg.key).indexOf("place/" + who.user + "/") === 0) {
       await store.delete(msg.key);
       return answer(200, "application/json", "{\"ok\":true}", rememberRemoved(justRemoved(event).concat(placeCode(msg.key))));
@@ -965,7 +1075,11 @@ async function handler(event) {
     return answer(400, "text/plain", "Unknown action.");
   }
   // Anything else the app sends is accepted and ignored, or it would retry forever.
-  if (msg && msg._type === "location") await saveLocation(store, who.user, msg, now);
+  if (msg && msg._type === "location") {
+    await saveLocation(store, who.user, msg, now, function (day) {
+      return zohoMeetings(PEOPLE[who.user].id, day, MEETING_MARGIN_H * 3600000);
+    });
+  }
   return answer(200, "application/json", "[]");
 }
 
@@ -974,5 +1088,6 @@ exports._test = {
   local: local, dayStart: dayStart, shiftDay: shiftDay, isWorkTime: isWorkTime, meters: meters, buildSites: buildSites,
   analyze: analyze, readCoordinates: readCoordinates, addRemoteSites: addRemoteSites, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
   pointKey: pointKey, readPointKey: readPointKey, saveWait: saveWait, readWaits: readWaits, waitAction: waitAction, waitingTime: waitingTime, localTime: localTime, hourMinute: hourMinute,
+  readShifts: readShifts, runningShift: runningShift, shiftAction: shiftAction, meetingWindows: meetingWindows,
   setupLink: setupLink, mapData: mapData, pageHtml: pageHtml
 };
