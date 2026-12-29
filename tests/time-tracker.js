@@ -220,6 +220,16 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert(h.indexOf("Dec 28<input") > 0);
     assert(h.indexOf('value="2026-12-28" min="2026-11-29" max="2026-12-29"') > 0);
   });
+  await test("map: numbered in order, same spot shares a marker, unvisited sites shown", function () {
+    const sites = t.buildSites([job()], []);
+    const pts = [point(8, 50, -FAR), point(9, 0), point(10, 0), point(10, 5, -FAR), point(10, 40, -FAR), point(10, 50), point(11, 30), point(11, 32, 1500)];
+    const r = t.analyze(pts, sites, at(20));
+    const d = t.mapData(r.results, r.stops, pts);
+    assert.deepStrictEqual(d.list.map(function (x) { return x.kind; }), ["job", "stop", "job"]);
+    assert.strictEqual(d.pins[d.list[0].pin].label, "1, 3"); assert.strictEqual(d.list[0].pin, d.list[2].pin);
+    assert.strictEqual(d.pins.filter(function (p) { return p.kind === "none"; }).length, 2);
+    assert.strictEqual(d.path.length, pts.length);
+  });
   await test("setup link holds what the app needs", function () {
     const c = JSON.parse(Buffer.from(decodeURIComponent(t.setupLink("brad", "pw", "example.test").split("inline=")[1]), "base64").toString());
     assert.strictEqual(c._type, "configuration"); assert.strictEqual(c.mode, 3); assert.strictEqual(c.monitoring, 1);

@@ -517,6 +517,48 @@ function stopsHtml(stops) {
   return h + "</table></section>";
 }
 
+// What the map shows: every visit and stop, numbered in the order it happened.
+// Coming back to the same spot adds a number to the same marker.
+function mapData(results, stops, points) {
+  const events = [];
+  const pins = [];
+  results.forEach(function (r) {
+    const s = r.site;
+    const title = s.meetings.length ? s.meetings[0].title.split(" - ")[0] : s.places.length ? s.places[0].name : "Job";
+    const kind = s.meetings.length ? "job" : "place";
+    s.spots.forEach(function (x, k) {
+      const name = s.spots.length > 1 && x.names.length ? title + ": " + x.names[0] : title;
+      const mine = r.visits.filter(function (v) { return v.spot === k; });
+      mine.forEach(function (v) { events.push({ v: v, kind: kind, name: name, lat: x.lat, lon: x.lon }); });
+      if (!mine.length) pins.push({ kind: "none", label: "", name: name, lat: x.lat, lon: x.lon, times: ["Not there this day"] });
+    });
+  });
+  stops.forEach(function (x) { events.push({ v: x, kind: "stop", name: "Other stop", lat: x.lat, lon: x.lon }); });
+  events.sort(function (a, b) { return a.v.arrived - b.v.arrived; });
+  const list = events.map(function (e, i) {
+    const v = e.v;
+    const times = clock(v.arrived) + " to " + (v.left !== null ? clock(v.left) : v.stillThere ? "now" : "not recorded") + " (" + length(v.end - v.arrived) + ")";
+    let pin = pins.findIndex(function (p) { return p.kind === e.kind && meters(p.lat, p.lon, e.lat, e.lon) <= (e.kind === "stop" ? STOP_RADIUS_M : 1); });
+    if (pin < 0) { pin = pins.length; pins.push({ kind: e.kind, label: "", name: e.name, lat: e.lat, lon: e.lon, times: [] }); }
+    pins[pin].label += (pins[pin].label ? ", " : "") + (i + 1);
+    pins[pin].times.push(times);
+    return { n: i + 1, name: e.name, kind: e.kind, times: times, pin: pin };
+  });
+  return {
+    pins: pins, list: list,
+    path: points.filter(function (p) { return p.acc <= MAX_ACCURACY_M; }).map(function (p) { return [p.lat, p.lon]; })
+  };
+}
+
+function mapHtml(data) {
+  if (!data.pins.length && !data.path.length) return "<div class=box>Nothing to put on the map for this day.</div>";
+  let h = "<section><div id=map role=region aria-label=\"Map of the day\"></div><p class=sub><i class=\"dot job\"></i>Job <i class=\"dot place\"></i>Test place <i class=\"dot stop\"></i>Other stop <i class=\"dot none\"></i>Not visited</p>";
+  data.list.forEach(function (x) {
+    h += "<button class=event data-pin=" + x.pin + "><i class=\"num " + x.kind + "\">" + x.n + "</i><span>" + esc(x.name) + "<small>" + esc(x.times) + "</small></span></button>";
+  });
+  return h + "</section><script type=\"application/json\" id=mapdata>" + JSON.stringify(data).replace(/</g, "\\u003c") + "</script>";
+}
+
 function setupLink(user, password, host) {
   const config = {
     _type: "configuration", mode: 3, url: "https://" + host + "/.netlify/functions/time-tracker",
@@ -539,7 +581,11 @@ function pageHtml(o) {
     "small{display:block;font-weight:400;color:#52616f;font-size:14px}.pick{position:relative;cursor:pointer;white-space:nowrap}.pick svg{vertical-align:-3px}.pick:focus-within{outline:3px solid #0b5cad;outline-offset:2px}" +
     "#pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}nav a,.pick{white-space:nowrap;padding:10px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
     "button.link{border:0;padding:0 6px;min-height:0;text-decoration:underline;background:none}summary{padding:10px 0;cursor:pointer}" +
-    "</style></head><body><h1>Time log: " + esc(PEOPLE[o.user].name) + "</h1><p>" + dayName(o.day) + "</p>";
+    ".tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs [aria-pressed=true]{background:#0b5cad;color:#fff;border-color:#0b5cad}[hidden]{display:none!important}" +
+    "#map{height:58vh;min-height:320px;border-radius:8px;background:#e4e9ed;z-index:0}.dot,.num{display:inline-block;border-radius:99px;font-style:normal;color:#fff}.dot{width:12px;height:12px;margin:0 5px 0 8px}.dot:first-child{margin-left:0}" +
+    ".num{min-width:28px;height:28px;line-height:26px;padding:0 6px;text-align:center;font-weight:700;font-size:14px;border:1px solid #fff;flex:none;white-space:nowrap}.job{background:#0b5cad}.place{background:#2c6e49}.stop:not(tr){background:#b04a00}.none{background:#6b7785}" +
+    ".event{display:flex;gap:10px;align-items:center;width:100%;text-align:left;margin-top:8px;color:#17212b}.pin{background:none;border:0}.pin .num{position:absolute;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5)}.leaflet-container{font:inherit}" +
+    "</style><link rel=stylesheet href=\"/src/vendor/leaflet/leaflet.css\"></head><body><h1>Time log: " + esc(PEOPLE[o.user].name) + "</h1><p>" + dayName(o.day) + "</p>";
   h += "<nav><a href=\"?day=" + shiftDay(o.day, -1) + "\">Day before</a>" +
     "<label class=pick><svg width=18 height=18 viewBox=\"0 0 18 18\" fill=none stroke=currentColor stroke-width=1.6 aria-hidden=true><rect x=2 y=3.5 width=14 height=12.5 rx=2 /><path d=\"M2 7.5h14M6 1.5v4M12 1.5v4\"/></svg> " +
     shortDay(o.day) + "<input type=date id=pick aria-label=\"Pick a day\" value=\"" + o.day + "\" min=\"" + shiftDay(today, -KEEP_DAYS) + "\" max=\"" + today + "\"></label>" +
@@ -553,6 +599,8 @@ function pageHtml(o) {
   }
   if (o.zohoError) h += "<div class=\"box warn\">Couldn't read the Zoho meetings: " + esc(o.zohoError) + ". Refresh to try again.</div>";
   if (o.assetError) h += "<div class=\"box warn\">Couldn't read the assets on the deal, so remote sites are missing: " + esc(o.assetError) + ". Refresh to try again.</div>";
+  h += "<div class=tabs><button id=tablist aria-pressed=true>List</button><button id=tabmap aria-pressed=false>Map</button></div><div id=mapview hidden>" +
+    mapHtml(mapData(o.results, o.stops || [], o.points)) + "</div><div id=listview>";
   o.results.forEach(function (r) { h += siteHtml(r, o.now); });
   h += stopsHtml(o.stops || []);
   o.meetings.filter(function (m) { return m.lat === null && !m.assets.length; }).forEach(function (m) {
@@ -560,7 +608,7 @@ function pageHtml(o) {
       "</p><p>This meeting has no map location in Zoho, so it can't be matched.</p></section>";
   });
   if (!o.results.length && !o.meetings.length && !o.zohoError) h += "<div class=box>No customer meetings or test places for this day.</div>";
-  h += "<div class=box><button id=mark>Add where I am now as a test place</button><p id=msg class=sub>Good for trying it at the shop or a lunch spot.</p></div>";
+  h += "</div><div class=box><button id=mark>Add where I am now as a test place</button><p id=msg class=sub>Good for trying it at the shop or a lunch spot.</p></div>";
   h += "<details><summary>Every location saved this day (" + o.points.length + ")</summary><table>";
   o.points.forEach(function (p) {
     h += "<tr><th>" + clock(p.at) + "</th><td><a target=_blank rel=\"noopener noreferrer\" href=\"https://www.google.com/maps?q=" + p.lat + "," + p.lon + "\">Map</a>" +
@@ -569,7 +617,7 @@ function pageHtml(o) {
   h += "</table></details><details><summary>Phone setup</summary><p>Install OwnTracks first, then tap this on the phone that will be tracked.</p>" +
     "<p><a class=btn href=\"" + esc(o.setup) + "\">Set up OwnTracks</a></p></details>";
   h += "<p class=sub>Log only. Nothing here is written to Zoho and no one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, and deleted after " + KEEP_DAYS + " days.</p>";
-  return h + "<script nonce=\"" + o.nonce + "\">" +
+  return h + "<script src=\"/src/vendor/leaflet/leaflet.js\" nonce=\"" + o.nonce + "\"></script><script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg');" +
     "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.';alert('That did not save. Try again.');document.querySelectorAll('[data-remove]').forEach(function(b){b.textContent='Remove'})})}" +
     "var pick=document.getElementById('pick');pick.onclick=function(){try{pick.showPicker()}catch(e){}};pick.onchange=function(){if(pick.value&&pick.checkValidity())location.search='?day='+pick.value};" +
@@ -577,6 +625,18 @@ function pageHtml(o) {
     "navigator.geolocation.getCurrentPosition(function(p){send({action:'add_place',name:n,lat:p.coords.latitude,lon:p.coords.longitude})},function(){msg.textContent='The browser could not get your location. Allow location for this page and try again.'},{enableHighAccuracy:true,timeout:20000})};" +
     "document.querySelectorAll('[data-lat]').forEach(function(b){b.onclick=function(){var n=prompt('Name this place','');if(n)send({action:'add_place',name:n,lat:Number(b.dataset.lat),lon:Number(b.dataset.lon)})}});" +
     "document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){b.textContent='Removing...';send({action:'remove_place',key:b.dataset.remove})}});" +
+    "var map=null,marks=[];function el(i){return document.getElementById(i)}" +
+    "function drawMap(){if(map||!el('map')||!window.L)return;var d=JSON.parse(el('mapdata').textContent);map=L.map('map',{attributionControl:true});" +
+    "L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">OpenStreetMap</a> contributors'}).addTo(map);" +
+    "var all=d.path.slice();if(d.path.length>1)L.polyline(d.path,{color:'#17212b',weight:3,opacity:.55}).addTo(map);" +
+    "marks=d.pins.map(function(p){var n=document.createElement('i');n.className='num '+p.kind;n.textContent=p.label||'\\u2013';" +
+    "var b=document.createElement('div'),t=document.createElement('b');t.textContent=p.name;b.appendChild(t);p.times.forEach(function(x){var q=document.createElement('div');q.textContent=x;b.appendChild(q)});" +
+    "all.push([p.lat,p.lon]);return L.marker([p.lat,p.lon],{icon:L.divIcon({className:'pin',html:n,iconSize:[0,0]}),title:p.name,alt:p.name,zIndexOffset:p.kind==='none'?-1000:0}).addTo(map).bindPopup(b)});" +
+    "map.fitBounds(all,{padding:[36,36],maxZoom:16})}" +
+    "function show(m){el('mapview').hidden=!m;el('listview').hidden=m;el('tabmap').setAttribute('aria-pressed',m);el('tablist').setAttribute('aria-pressed',!m);try{sessionStorage.setItem('ttmap',m?'1':'')}catch(e){}if(m)drawMap()}" +
+    "el('tabmap').onclick=function(){show(true)};el('tablist').onclick=function(){show(false)};" +
+    "document.querySelectorAll('[data-pin]').forEach(function(b){b.onclick=function(){var k=marks[b.dataset.pin];if(!k)return;map.setView(k.getLatLng(),16);k.openPopup();el('map').scrollIntoView({block:'center'})}});" +
+    "try{if(sessionStorage.getItem('ttmap'))show(true)}catch(e){}" +
     "</script></body></html>";
 }
 
@@ -647,7 +707,9 @@ async function showPage(store, who, event, now) {
     assetError: assetError, results: found.results, stops: found.stops,
     setup: setupLink(who.user, who.password, event.headers.host)
   }), {
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    // The map pictures come from OpenStreetMap, which requires the site's name (never the full address).
+    "Referrer-Policy": "strict-origin",
+    "Content-Security-Policy": "default-src 'none'; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'nonce-" + nonce + "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   });
 }
 
@@ -688,5 +750,5 @@ exports.handler = handler;
 exports._test = {
   local: local, dayStart: dayStart, shiftDay: shiftDay, isWorkTime: isWorkTime, meters: meters, buildSites: buildSites,
   analyze: analyze, readCoordinates: readCoordinates, addRemoteSites: addRemoteSites, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
-  pointKey: pointKey, readPointKey: readPointKey, setupLink: setupLink, pageHtml: pageHtml
+  pointKey: pointKey, readPointKey: readPointKey, setupLink: setupLink, mapData: mapData, pageHtml: pageHtml
 };
