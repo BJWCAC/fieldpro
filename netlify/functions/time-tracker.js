@@ -471,15 +471,25 @@ function dealKind(type) {
 
 // The lines he is offered: working and waiting, in order, never overlapping.
 // Waiting is free before the scheduled time and for the first 15 minutes after.
-function draftLines(result, waits, due, kind, now) {
+// With parts, only working time inside them is offered.
+function draftLines(result, waits, due, kind, now, parts) {
   const lines = [];
   let free = WAIT_INCLUDED_MIN * 60000;
   function add(from, to, wait, charge) {
     if (to <= from) return;
+    if (!wait && parts) {
+      parts.forEach(function (p) { put(Math.max(from, p.from), Math.min(to, p.to), null, charge); });
+      return;
+    }
+    put(from, to, wait, charge);
+  }
+  function put(from, to, wait, charge) {
+    if (to <= from) return;
+    const deal = wait ? wait.deal : "";
     const text = wait ? WAIT_TEXT + WAIT_REASONS[wait.reason] : kind === "calibration" ? "Calibration on site" : "On-site labor";
     const last = lines[lines.length - 1];
-    if (last && last.to === from && last.text === text && last.charge === charge) last.to = to;
-    else lines.push({ from: from, to: to, charge: charge, text: text });
+    if (last && last.to === from && last.text === text && last.charge === charge && last.deal === deal) last.to = to;
+    else lines.push({ from: from, to: to, charge: charge, text: text, deal: deal });
   }
   onTheJob(result).forEach(function (part) {
     let at = part[0];
@@ -593,6 +603,104 @@ async function waitAction(store, user, msg, now, recent) {
     return "";
   }
   return "Unknown action.";
+}
+
+// ---------- which job, when several are at one site ----------
+
+// The phone can't tell two jobs at one plant apart, so he taps the one he is
+// starting. Each tap means "from this time on, this job".
+//   job/<user>/<day>/<saved>_<id>_<deal>_<start>_<1 when removed>
+// Kept like the waits: never overwritten, the newest line for an id counts,
+// and the browser carries the last changes.
+async function readPicks(store, user, day, recent) {
+  const newest = {};
+  const lines = (await listKeys(store, "job/" + user + "/" + day + "/")).map(function (key) { return key.split("/").pop(); });
+  lines.concat(recent || []).forEach(function (line) {
+    const f = line.split("_");
+    const x = { saved: Number(f[0]), id: f[1], deal: f[2], start: Number(f[3]), gone: f[4] === "1" };
+    if (f.length !== 5 || !isFinite(x.saved) || !(x.start > 0) || local(x.start).day !== day) return;
+    if (!newest[x.id] || newest[x.id].saved < x.saved) newest[x.id] = x;
+  });
+  return Object.keys(newest).map(function (id) { return newest[id]; }).filter(function (x) { return !x.gone; })
+    .sort(function (a, b) { return a.start - b.start || a.saved - b.saved; });
+}
+
+function recentPicks(event) {
+  const m = /(?:^|;\s*)tt_jobs=([0-9_.-]*)/.exec((event.headers && event.headers.cookie) || "");
+  return m ? m[1].split(".").filter(Boolean) : [];
+}
+
+// Returns an error to show, or "" when saved.
+async function pickAction(store, user, msg, now, recent, recentWait) {
+  const day = isDay(msg.day) ? msg.day : local(now).day;
+  if (day > local(now).day || day < shiftDay(local(now).day, -KEEP_DAYS)) return "That day can't be changed.";
+  const picks = await readPicks(store, user, day, recent);
+  const old = picks.find(function (x) { return x.id === String(msg.id || ""); });
+  async function save(x) {
+    const line = [now, x.id, x.deal, x.start, x.gone ? 1 : 0].join("_");
+    await store.set("job/" + user + "/" + day + "/" + line, "1");
+    recent.push(line);
+  }
+  if (msg.id && !old) return "That isn't there anymore. Refresh the page.";
+  if (msg.action === "job_remove") {
+    if (!old) return "That isn't there anymore. Refresh the page.";
+    await save(Object.assign({}, old, { gone: true }));
+    return "";
+  }
+  const deal = String(msg.deal || "");
+  if (!/^\d{1,25}$/.test(deal)) return "Pick a job.";
+  if (msg.action === "job_start") {
+    if (day !== local(now).day) return "Add the time instead: that day is over.";
+    // Going to work on another job ends a wait on the one he left.
+    const waits = (await readWaits(store, user, day, recentWait)).filter(function (w) { return !w.end && w.deal !== deal; });
+    for (const w of waits) await saveWait(store, user, Object.assign({}, w, { end: now }), now, recentWait);
+    const last = picks[picks.length - 1];
+    if (!last || last.deal !== deal) await save({ id: Math.floor(now / 60000) + "-" + deal, deal: deal, start: minute(now) });
+    return "";
+  }
+  if (msg.action === "job_save") {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(msg.from || "")) return "Fill in the time.";
+    const start = localTime(day, msg.from);
+    if (start > now) return "That time hasn't happened yet.";
+    await save({ id: old ? old.id : String(now), deal: deal, start: start });
+    return "";
+  }
+  return "Unknown action.";
+}
+
+function dealsAt(meetings) {
+  return meetings.filter(function (m, i) { return m.dealId && meetings.findIndex(function (x) { return x.dealId === m.dealId; }) === i; });
+}
+
+// Splits the time on the job between the jobs at that site. Time before the
+// first one belongs to it. source says where the split comes from:
+//   one       only one job there
+//   tapped    he picked the jobs
+//   calendar  he picked none, and the meetings follow each other in Zoho
+//   none      can't tell
+function splitJobs(result, picks) {
+  const deals = dealsAt(result.site.meetings).map(function (m) { return m.dealId; });
+  let source = deals.length < 2 ? "one" : "tapped";
+  let marks = source === "one" ? [{ deal: deals[0], start: 0 }] : (picks || []).filter(function (x) { return deals.indexOf(x.deal) >= 0; });
+  if (!marks.length) {
+    const timed = result.site.meetings.filter(function (m) { return m.dealId; }).sort(function (a, b) { return a.start - b.start; });
+    const clear = timed.every(function (m, i) { return m.end - m.start < ALL_DAY_H * 3600000 && (!i || timed[i - 1].dealId === m.dealId || m.start >= timed[i - 1].end); });
+    if (!clear) return { source: "none", parts: [] };
+    source = "calendar";
+    marks = timed.map(function (m) { return { deal: m.dealId, start: minute(m.start) }; });
+  }
+  const parts = [];
+  onTheJob(result).forEach(function (on) {
+    marks.forEach(function (m, i) {
+      const from = Math.max(on[0], i ? m.start : 0);
+      const to = Math.min(on[1], i + 1 < marks.length ? marks[i + 1].start : Infinity);
+      if (to <= from) return;
+      const last = parts[parts.length - 1];
+      if (last && last.deal === m.deal && last.to === from) last.to = to;
+      else parts.push({ deal: m.deal, from: from, to: to });
+    });
+  });
+  return { source: source, parts: parts };
 }
 
 // ---------- working outside the usual hours ----------
@@ -923,10 +1031,51 @@ function reasonOptions(picked) {
   return WAIT_REASONS.map(function (x, i) { return "<option value=" + i + (i === picked ? " selected" : "") + ">" + x + "</option>"; }).join("");
 }
 
-function dealPicker(meetings) {
-  const seen = meetings.filter(function (m, i) { return m.dealId && meetings.findIndex(function (x) { return x.dealId === m.dealId; }) === i; });
+function dealPicker(meetings, picked) {
+  const seen = dealsAt(meetings);
   if (seen.length < 2) return "<input type=hidden name=deal value=\"" + esc(seen.length ? seen[0].dealId : "") + "\">";
-  return "<label>Job<select name=deal>" + seen.map(function (m) { return "<option value=\"" + esc(m.dealId) + "\">" + esc(m.deal) + "</option>"; }).join("") + "</select></label>";
+  return "<label>Job<select name=deal>" + seen.map(function (m) { return "<option value=\"" + esc(m.dealId) + "\"" + (m.dealId === picked ? " selected" : "") + ">" + esc(m.deal) + "</option>"; }).join("") + "</select></label>";
+}
+
+// Which job he is on, for a site with several. Nothing for a site with one.
+function jobsHtml(r, o) {
+  const deals = dealsAt(r.site.meetings);
+  if (deals.length < 2) return "";
+  const today = o.day === local(o.now).day;
+  const picks = (o.picks || []).filter(function (x) { return deals.some(function (m) { return m.dealId === x.deal; }); });
+  const split = splitJobs(r, o.picks);
+  const name = function (id) { return esc((deals.find(function (m) { return m.dealId === id; }) || {}).deal || ""); };
+  const here = r.visits.some(function (v) { return v.stillThere; });
+  let h = "<div class=jobs><h3>" + (today && here ? "Which job are you on?" : "Time on each job") + "</h3>";
+  if (today && (here || !r.visits.length)) {
+    const on = picks.length ? picks[picks.length - 1] : null;
+    if (!here) h += "<p class=sub>Tap one when you start. Tap the other when you switch.</p>";
+    deals.forEach(function (m) {
+      h += on && on.deal === m.dealId ? "<p class=onjob>" + name(m.dealId) + "<small>On this one since " + clock(on.start) + "</small></p>" :
+        "<button class=job1 data-job=\"" + esc(m.dealId) + "\">" + name(m.dealId) + "</button>";
+    });
+  }
+  if (r.visits.length) {
+    if (split.source === "none") {
+      h += "<p class=sub>No job was picked, and the meetings overlap in Zoho, so the time can't be split. Add when you started each job.</p>";
+    } else {
+      if (split.source === "calendar") h += "<p class=sub>No job was picked, so this goes by the meeting times in Zoho. Fix it if it's wrong.</p>";
+      h += "<table>" + deals.map(function (m) {
+        const mine = split.parts.filter(function (p) { return p.deal === m.dealId; });
+        return "<tr><td>" + name(m.dealId) + "<small>" + (mine.length ? mine.map(function (p) { return clock(p.from) + " to " + clock(p.to); }).join(", ") + " (" + length(mine.reduce(function (t, p) { return t + p.to - p.from; }, 0)) + ")" : "No time yet") + "</small></td></tr>";
+      }).join("") + "</table>";
+    }
+  }
+  function form(x) {
+    return "<form class=waitform data-wait=job_save>" + (x ? "<input type=hidden name=id value=\"" + esc(x.id) + "\">" : "") + dealPicker(r.site.meetings, x && x.deal) +
+      "<label>Started at<input type=time name=from required value=\"" + (x ? hourMinute(x.start) : "") + "\"></label><button class=main>Save</button></form>";
+  }
+  if (picks.length) {
+    h += "<details><summary>Fix when you switched</summary>";
+    picks.forEach(function (x) { h += "<div class=wait><b>" + clock(x.start) + "</b><small>" + name(x.deal) + "</small>" + form(x) + "<button class=link data-jobremove=\"" + esc(x.id) + "\">Remove this one</button></div>"; });
+    h += "</details>";
+  }
+  return h + "<details><summary>" + (picks.length ? "Add a switch I missed" : "Add when I started a job") + "</summary>" + form(null) + "</details></div>";
 }
 
 // The waiting lines and buttons under a job. Each wait has its own form right
@@ -935,12 +1084,14 @@ function waitHtml(r, waits, o) {
   const meetings = r.site.meetings.filter(function (m) { return m.dealId; });
   if (!meetings.length) return "";
   const today = o.day === local(o.now).day;
+  const lastPart = splitJobs(r, o.picks).parts.pop();
+  const current = lastPart ? lastPart.deal : "";
   function noteBox(text) {
     return "<label>Notes (optional)<textarea name=note rows=4 maxlength=" + WAIT_NOTE_MAX + " placeholder=\"Who you spoke with, what wasn't ready\">" + esc(text) + "</textarea></label>";
   }
   function timesForm(w) {
     const running = w && !w.end && today;
-    return "<form class=waitform data-wait=wait_save>" + (w ? "<input type=hidden name=id value=\"" + esc(w.id) + "\"><input type=hidden name=deal value=\"" + esc(w.deal) + "\">" + noteBox(w.note) : dealPicker(meetings)) +
+    return "<form class=waitform data-wait=wait_save>" + (w ? "<input type=hidden name=id value=\"" + esc(w.id) + "\"><input type=hidden name=deal value=\"" + esc(w.deal) + "\">" + noteBox(w.note) : dealPicker(meetings, current)) +
       "<label>Reason<select name=reason>" + reasonOptions(w ? w.reason : 0) + "</select></label>" +
       "<div class=two><label>From<input type=time name=from required value=\"" + (w ? hourMinute(w.start) : "") + "\"></label>" +
       "<label>To<input type=time name=to" + (running ? "" : " required") + " value=\"" + (w && w.end ? hourMinute(w.end) : "") + "\"></label></div>" +
@@ -959,7 +1110,7 @@ function waitHtml(r, waits, o) {
     });
   }
   if (today && !(o.waits || []).some(function (w) { return !w.end; })) {
-    const form = "<form class=waitform data-wait=wait_start>" + dealPicker(meetings) + "<label>Why are you waiting?<select name=reason>" + reasonOptions(0) + "</select></label>" + noteBox("") +
+    const form = "<form class=waitform data-wait=wait_start>" + dealPicker(meetings, current) + "<label>Why are you waiting?<select name=reason>" + reasonOptions(0) + "</select></label>" + noteBox("") +
       "<button class=main>Start waiting on customer</button></form>";
     // Folded once he has left, or when a wait is already listed, so it isn't mistaken for that wait's form.
     const gone = r.visits.length && !r.visits.some(function (v) { return v.stillThere; });
@@ -989,12 +1140,13 @@ function siteHtml(r, o) {
   if (s.own.length) {
     h += "<p class=sub><b>Check the coordinates in Zoho.</b> Set to a CAC location instead of the customer's, so not used: " + esc(s.own.join("; ")) + "</p>";
   }
-  if (!r.visits.length) return h + "<p>Not there this day, as far as the phone shows.</p>" + waitPart + "</section>";
+  const jobPart = jobsHtml(r, o);
+  if (!r.visits.length) return h + "<p>Not there this day, as far as the phone shows.</p>" + jobPart + waitPart + "</section>";
   function spotName(k) {
     const names = s.spots[k].names;
     return names.length ? names[0] + (names.length > 1 ? " and " + (names.length - 1) + " more" : "") : "Site " + (k + 1);
   }
-  h += "<table>";
+  h += (r.visits.some(function (v) { return v.stillThere; }) ? jobPart : "") + "<table>";
   r.visits.forEach(function (v, i) {
     h += "<tr><th>Arrived</th><td>" + clock(v.arrived) +
       (s.spots.length > 1 ? "<small>" + esc(spotName(v.spot)) + "</small>" : "") +
@@ -1033,12 +1185,12 @@ function siteHtml(r, o) {
       if (ms) h += "<tr><th></th><td><small>" + esc(spotName(k)) + ": " + length(ms) + "</small></td></tr>";
     });
   }
-  return h + "</table>" + waitPart + sendLinks(r, o) + "</section>";
+  return h + "</table>" + (r.visits.some(function (v) { return v.stillThere; }) ? "" : jobPart) + waitPart + sendLinks(r, o) + "</section>";
 }
 
 function sendLinks(r, o) {
   if (r.visits.some(function (v) { return v.stillThere; })) return "";
-  const deals = r.site.meetings.filter(function (m, i, all) { return m.dealId && all.findIndex(function (x) { return x.dealId === m.dealId; }) === i; });
+  const deals = dealsAt(r.site.meetings);
   return deals.map(function (m) {
     const sent = (o.sent || {})[m.dealId];
     return (sent ? "<p class=sub>Sent to Zoho at " + clock(sent) + ".</p>" : "") + "<a class=\"btn" + (sent ? "" : " main") + "\" href=\"?day=" + o.day + "&amp;send=" + esc(m.dealId) + "\">" +
@@ -1057,7 +1209,10 @@ function sendHtml(o) {
     calibration: "A calibration, so working time goes in at $0.", warranty: "Warranty work, so everything goes in at $0.", hourly: "Hourly work, at " + cost + "."
   })[o.kind] + "</p></section>";
   if (/^closed/i.test(o.stage || "")) h += "<div class=\"box warn\"><b>This deal is " + esc(o.stage) + ".</b> New lines won't be on an invoice that was already made.</div>";
-  if (o.deals > 1) h += "<div class=\"box warn\"><b>There are " + o.deals + " jobs at this site.</b> The phone can't tell which one you were working on, so no working line is picked. Tick the ones for this job and fix the times.</div>";
+  if (o.source === "none") h += "<div class=\"box warn\"><b>There are " + o.deals + " jobs at this site.</b> No job was picked, so no working line is ticked. Go back and add when you started each job, or tick the lines for this one and fix the times.</div>";
+  if (o.source === "calendar") h += "<div class=\"box warn\"><b>Check these times.</b> There are " + o.deals + " jobs at this site and none was picked, so the time is split by the meeting times in Zoho.</div>";
+  if (o.source === "tapped") h += "<div class=box>There are " + o.deals + " jobs at this site. These lines are only this job, going by the jobs you picked.</div>";
+  if (!o.lines.length) h += "<div class=\"box warn\">No time is on this job. If that's wrong, go back and fix when you switched jobs.</div>";
   if (o.unsure) h += "<div class=\"box warn\">The phone was quiet around when you arrived or left. Check those times.</div>";
   if (o.away) h += "<div class=box>Time away isn't in the lines: " + esc(o.away) + ". If it was for this job, change the times to cover it.</div>";
   if (o.rows.length) {
@@ -1076,7 +1231,7 @@ function sendHtml(o) {
   }
   const fresh = o.lines.filter(function (l) { return !l.taken; });
   const taken = o.lines.filter(function (l) { return l.taken; });
-  h += "<section><h3>Lines for Time / Parts</h3><p class=sub>" + (fresh.length ? "Fix anything that's wrong first." : "All the time the phone shows is already in Zoho.") + "</p>";
+  h += "<section><h3>Lines for Time / Parts</h3><p class=sub>" + (fresh.length || !taken.length ? "Fix anything that's wrong first." : "All the time the phone shows is already in Zoho.") + "</p>";
   fresh.forEach(function (l) { h += lineHtml(l, l.on); });
   if (taken.length) h += "<details><summary>Lines already in Zoho (" + taken.length + ")</summary>" + taken.map(function (l) { return lineHtml(l, false); }).join("") + "</details>";
   h += "<details><summary>Add a line</summary>" + lineHtml(null, false) + "</details>";
@@ -1182,7 +1337,7 @@ const STYLE = "*{box-sizing:border-box}body{margin:0 auto;max-width:560px;paddin
   "#map{height:58vh;min-height:320px;border-radius:8px;background:#e4e9ed;z-index:0}.dot,.num{display:inline-block;border-radius:99px;font-style:normal;color:#fff}.dot{width:12px;height:12px;margin:0 5px 0 8px}.dot:first-child{margin-left:0}" +
   ".num{min-width:28px;height:28px;line-height:26px;padding:0 6px;text-align:center;font-weight:700;font-size:14px;border:1px solid #fff;flex:none;white-space:nowrap}.job{background:#0b5cad}.place{background:#2c6e49}.stop:not(tr){background:#b04a00}.none{background:#6b7785}" +
   ".event{display:flex;gap:10px;align-items:center;width:100%;text-align:left;margin-top:8px;color:#17212b}.pin{background:none;border:0}.pin .num{position:absolute;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5)}.leaflet-container{font:inherit}" +
-  ".btn.main{display:block;text-align:center;margin:12px 0}.line{border:1px solid #9fb0c0;border-radius:8px;padding:10px 12px;margin:12px 0}.line.off{background:#f3f5f7}.main:disabled{background:#6b7785;border-color:#6b7785}.check{display:flex!important;gap:10px;align-items:center;min-height:44px;color:#17212b!important;font-weight:600}.check input{width:22px!important;min-height:22px!important;height:22px;margin:0!important;flex:none}";
+  ".btn.main{display:block;text-align:center;margin:12px 0}.line{border:1px solid #9fb0c0;border-radius:8px;padding:10px 12px;margin:12px 0}.line.off{background:#f3f5f7}.jobs{border-top:1px solid #d5dde4;margin-top:8px}.job1{width:100%;margin:6px 0;text-align:left;font-weight:600}.onjob{margin:6px 0;padding:10px 14px;border-radius:8px;background:#2c6e49;color:#fff;font-weight:600}.onjob small{color:#fff}.main:disabled{background:#6b7785;border-color:#6b7785}.check{display:flex!important;gap:10px;align-items:center;min-height:44px;color:#17212b!important;font-weight:600}.check input{width:22px!important;min-height:22px!important;height:22px;margin:0!important;flex:none}";
 
 function pageHtml(o) {
   o = Object.assign({}, o, { now: minute(o.now) });
@@ -1256,6 +1411,8 @@ function pageHtml(o) {
     "var day='" + o.day + "';function wait(b,x){b.day=day;if(x){x.disabled=true;x.textContent='Saving...'}var old=x&&x.dataset.t;function back(){if(x){x.disabled=false;x.textContent=old}}return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.ok?location.reload():r.text().then(function(t){back();alert(r.status===400?t:'That did not save. Write down the time and try again.')})}).catch(function(){back();alert('No connection, so that did not save. Write down the time and add it later.')})}" +
     "document.querySelectorAll('[data-wait]').forEach(function(f){f.onsubmit=function(e){e.preventDefault();var b={action:f.dataset.wait};new FormData(f).forEach(function(v,k){b[k]=v});var x=f.querySelector('button');x.dataset.t=x.textContent;wait(b,x)}});" +
     "document.querySelectorAll('[data-shift]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:b.dataset.shift},b)}});" +
+    "document.querySelectorAll('[data-job]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:'job_start',deal:b.dataset.job},b)}});" +
+    "document.querySelectorAll('[data-jobremove]').forEach(function(b){b.onclick=function(){if(confirm('Remove this one?')){b.dataset.t=b.textContent;wait({action:'job_remove',id:b.dataset.jobremove},b)}}});" +
     "document.querySelectorAll('[data-waitstop]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:'wait_stop',id:b.dataset.waitstop},b)}});" +
     "document.querySelectorAll('[data-waitremove]').forEach(function(b){b.onclick=function(){if(confirm('Remove this waiting time?')){b.dataset.t=b.textContent;wait({action:'wait_remove',id:b.dataset.waitremove},b)}}});" +
     "var map=null,marks=[];function el(i){return document.getElementById(i)}" +
@@ -1337,7 +1494,7 @@ async function readDay(store, user, day, now, event) {
   const meetings = await zohoMeetings(PEOPLE[user].id, day);
   await addRemoteSites(meetings, zohoGet);
   return {
-    meetings: meetings, waits: await readWaits(store, user, day, recentWaits(event)),
+    meetings: meetings, waits: await readWaits(store, user, day, recentWaits(event)), picks: await readPicks(store, user, day, recentPicks(event)),
     results: analyze(points, buildSites(meetings, await readPlaces(store, user)), now).results
   };
 }
@@ -1354,18 +1511,20 @@ async function sendPlan(d, dealId, day, now, technician, call) {
   const deal = read[0];
   const kind = dealKind(deal.Workorder_Item_Type);
   const due = scheduledStart(r.site.meetings);
-  const ids = r.site.meetings.map(function (m) { return m.dealId; }).filter(function (id, i, all) { return id && all.indexOf(id) === i; });
-  // With several jobs at the site, waiting on another one isn't work on this one.
-  const lines = draftLines(r, d.waits.filter(function (w) { return ids.indexOf(w.deal) >= 0; }), due, kind, now).filter(function (l) {
-    return l.text.indexOf(WAIT_TEXT) !== 0 || mine.some(function (w) { return w.start < l.to && w.end > l.from; });
+  const ids = dealsAt(r.site.meetings).map(function (m) { return m.dealId; });
+  const split = splitJobs(r, d.picks);
+  const parts = split.source === "none" ? null : split.parts.filter(function (p) { return p.deal === dealId; });
+  // Waiting on another job at the site isn't work on this one.
+  const lines = draftLines(r, d.waits.filter(function (w) { return ids.indexOf(w.deal) >= 0; }), due, kind, now, parts).filter(function (l) {
+    return !l.deal || l.deal === dealId;
   });
   lines.forEach(function (l) {
     l.taken = clashes(l, deal.Time_Tracker, technician).length > 0;
-    l.on = !l.taken && (ids.length < 2 || l.text.indexOf(WAIT_TEXT) === 0);
+    l.on = !l.taken && (split.source !== "none" || !!l.deal);
   });
   const weekend = /^S/.test(local(dayStart(day)).weekday);
   return {
-    deal: dealId, dealName: deal.Deal_Name || "", stage: deal.Stage, kind: kind, price: read[1], deals: ids.length, lines: lines,
+    deal: dealId, dealName: deal.Deal_Name || "", stage: deal.Stage, kind: kind, price: read[1], deals: ids.length, source: split.source, lines: lines,
     rows: deal.Time_Tracker.filter(function (x) { return x.Start && local(Date.parse(x.Start)).day === day; }),
     unsure: r.visits.some(function (v) { return v.arriveUnsure || v.leaveUnsure || v.left === null; }),
     away: r.gaps.filter(function (g) { return g.ms > g.counted; }).map(function (g) {
@@ -1427,7 +1586,7 @@ async function showPage(store, who, event, now) {
   await Promise.all(allPoints.filter(function (k) { return k.split("/")[2] < oldest; }).map(function (k) { return store.delete(k); }));
   const points = allPoints.filter(function (k) { return k.split("/")[2] === day; }).map(readPointKey).filter(Boolean)
     .sort(function (a, b) { return a.at - b.at; });
-  const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).concat(await listKeys(store, "waitnote/" + who.user + "/"), await listKeys(store, "sent/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
+  const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).concat(await listKeys(store, "waitnote/" + who.user + "/"), await listKeys(store, "sent/" + who.user + "/"), await listKeys(store, "job/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
   await Promise.all(oldWaits.map(function (k) { return store.delete(k); }));
   const oldOther = (await listKeys(store, "plan/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; })
     .concat((await listKeys(store, "shift/" + who.user + "/")).filter(function (k) { return Number(k.split("/")[2].split("_")[0]) < now - KEEP_DAYS * 86400000; }));
@@ -1447,7 +1606,7 @@ async function showPage(store, who, event, now) {
   return answer(200, "text/html; charset=utf-8", pageHtml({
     user: who.user, day: day, now: now, nonce: nonce, points: points, meetings: meetings, zohoError: zohoError,
     contact: contact ? JSON.parse(contact) : null,
-    assetError: assetError, waits: waits, sent: await readSent(store, who.user, day, justSent(event)), shift: shift, results: found.results, stops: found.stops,
+    assetError: assetError, waits: waits, picks: await readPicks(store, who.user, day, recentPicks(event)), sent: await readSent(store, who.user, day, justSent(event)), shift: shift, results: found.results, stops: found.stops,
     setup: setupLink(who.user, who.password, event.headers.host)
   }), {
     // The map pictures come from OpenStreetMap, which requires the site's name (never the full address).
@@ -1483,6 +1642,17 @@ async function handler(event) {
       const problem = await waitAction(store, who.user, msg, now, recent);
       return problem ? answer(400, "text/plain; charset=utf-8", problem) : answer(200, "application/json", "{\"ok\":true}", rememberWaits(recent));
     }
+    if (String(msg.action).indexOf("job_") === 0) {
+      const recent = recentPicks(event);
+      const recentWait = recentWaits(event);
+      const problem = await pickAction(store, who.user, msg, now, recent, recentWait);
+      if (problem) return answer(400, "text/plain; charset=utf-8", problem);
+      const done = answer(200, "application/json", "{\"ok\":true}");
+      done.multiValueHeaders = { "Set-Cookie": [
+        "tt_jobs=" + recent.slice(-15).join(".") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict",
+        rememberWaits(recentWait)["Set-Cookie"]] };
+      return done;
+    }
     if (msg.action === "zoho_send") return sendAction(store, who, msg, event, now);
     if (msg.action === "shift_start" || msg.action === "shift_stop") {
       const recent = recentShifts(event);
@@ -1512,6 +1682,6 @@ exports._test = {
   analyze: analyze, readCoordinates: readCoordinates, addRemoteSites: addRemoteSites, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
   pointKey: pointKey, readPointKey: readPointKey, saveWait: saveWait, readWaits: readWaits, waitAction: waitAction, waitingTime: waitingTime, scheduledStart: scheduledStart, localTime: localTime, hourMinute: hourMinute,
   readShifts: readShifts, runningShift: runningShift, shiftAction: shiftAction, meetingWindows: meetingWindows,
-  onTheJob: onTheJob, draftLines: draftLines, dealKind: dealKind, draftNote: draftNote, readLines: readLines, zohoTime: zohoTime, sendJob: sendJob, sendPlan: sendPlan, sendHtml: sendHtml,
+  readPicks: readPicks, pickAction: pickAction, splitJobs: splitJobs, onTheJob: onTheJob, draftLines: draftLines, dealKind: dealKind, draftNote: draftNote, readLines: readLines, zohoTime: zohoTime, sendJob: sendJob, sendPlan: sendPlan, sendHtml: sendHtml,
   setupLink: setupLink, mapData: mapData, pageHtml: pageHtml
 };

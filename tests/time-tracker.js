@@ -571,6 +571,54 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const several = await planFor(fakeZoho(), { meetings: [m("1"), m("2")], waits: [wait(at(9), at(10), { deal: "2" })] });
     assert.strictEqual(several.deals, 2); assert(several.lines.length && several.lines.every(function (l) { return !l.on && l.text === "Calibration on site"; }));
   });
+  const jobAt = function (id, a, b) { return Object.assign(job(), { assets: [], start: a, end: b, dealId: id, deal: "Deal <" + id + ">" }); };
+  const twoJobs = function (pts, a, b) { return t.analyze(pts || [point(8, 50), point(11, 0), point(14, 0, 900)], t.buildSites([a || jobAt("1", at(9), at(11)), b || jobAt("2", at(11, 30), at(14))], []), at(15)).results[0]; };
+  const cut = function (x) { return x.parts.map(function (p) { return [p.deal, t.hourMinute(p.from), t.hourMinute(p.to)].join(" "); }); };
+  await test("two jobs at one site: split by the taps, or by the calendar, or not at all", function () {
+    const r = twoJobs();
+    const tapped = t.splitJobs(r, [{ deal: "2", start: at(9, 5) }, { deal: "1", start: at(10) }, { deal: "2", start: at(12) }, { deal: "9", start: at(13) }]);
+    assert.strictEqual(tapped.source, "tapped"); assert.deepStrictEqual(cut(tapped), ["2 08:50 10:00", "1 10:00 12:00", "2 12:00 14:00"]);
+    const cal = t.splitJobs(r, []); assert.strictEqual(cal.source, "calendar"); assert.deepStrictEqual(cut(cal), ["1 08:50 11:30", "2 11:30 14:00"]);
+    assert.strictEqual(t.splitJobs(twoJobs(null, jobAt("1", at(9), at(14)), jobAt("2", at(10), at(11))), []).source, "none");
+    assert.strictEqual(t.splitJobs(twoJobs(null, jobAt("1", at(0), at(24)), null), []).source, "none");
+    assert.deepStrictEqual(cut(t.splitJobs(morning(), [])).length, 1);
+    const lunch = twoJobs([point(9, 0), point(11, 45), point(12, 0, 600), point(12, 35, FAR), point(12, 43), point(14, 0), point(14, 5, 900)]);
+    const s = t.splitJobs(lunch, [{ deal: "1", start: at(9) }, { deal: "2", start: at(12, 20) }]); assert.deepStrictEqual(cut(s), ["1 09:00 12:00", "2 12:43 14:05"]);
+    assert.strictEqual(s.parts.reduce(function (a, p) { return a + p.to - p.from; }, 0), lunch.total);
+  });
+  await test("two jobs: each gets its own lines, and nothing is offered twice", async function () {
+    const more = { points: [point(8, 50), point(11, 0), point(11, 58), point(11, 59, 900)], meetings: [jobAt("1", at(9), at(10)), jobAt("2", at(10), at(12))],
+      waits: [wait(at(9), at(9, 40)), wait(at(9, 40), at(10), { id: "v", deal: "2" })], picks: [{ deal: "1", start: at(8, 55) }, { deal: "2", start: at(10, 30) }] };
+    const p = await planFor(fakeZoho(), more); assert.strictEqual(p.source, "tapped"); assert(p.lines.every(function (l) { return l.on; }));
+    assert.deepStrictEqual(brief(p.lines), ["08:50|09:00|false|Calibration on site", "09:00|09:15|false|Waiting on customer: Process not running", "09:15|09:40|true|Waiting on customer: Process not running", "10:00|10:30|false|Calibration on site"]);
+    more.meetings.reverse().forEach(function (m) { m.dealId = m.dealId === "1" ? "2" : "1"; }); more.waits.forEach(function (w) { w.deal = w.deal === "1" ? "2" : "1"; }); more.picks.forEach(function (x) { x.deal = x.deal === "1" ? "2" : "1"; });
+    assert.deepStrictEqual(brief((await planFor(fakeZoho(), more)).lines), ["09:40|10:00|true|Waiting on customer: Process not running", "10:30|11:59|false|Calibration on site"]);
+  });
+  await test("picking a job: tap, tap again, switch, fix, remove; a switch ends the other job's wait", async function () {
+    const store = t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "tt9-"))); const recent = []; const rw = [];
+    const go = function (m, h, mi) { return t.pickAction(store, "brad", m, at(h, mi), recent, rw); };
+    const list = async function () { return (await t.readPicks(store, "brad", DAY, recent)).map(function (x) { return x.deal + " " + t.hourMinute(x.start); }); };
+    assert.strictEqual(await go({ action: "job_start", deal: "1" }, 9, 1), ""); await go({ action: "job_start", deal: "1" }, 9, 2); assert.deepStrictEqual(await list(), ["1 09:01"]);
+    await t.waitAction(store, "brad", { action: "wait_start", deal: "1", reason: 0 }, at(10), rw);
+    await go({ action: "job_start", deal: "2" }, 10, 20); assert.deepStrictEqual(await list(), ["1 09:01", "2 10:20"]);
+    assert.strictEqual((await t.readWaits(store, "brad", DAY, rw))[0].end, at(10, 20));
+    const id = (await t.readPicks(store, "brad", DAY, recent))[1].id;
+    assert.strictEqual(await go({ action: "job_save", id: id, deal: "2", from: "10:05" }, 10, 30), ""); assert.deepStrictEqual(await list(), ["1 09:01", "2 10:05"]);
+    assert.deepStrictEqual((await t.readPicks(t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "ttA-"))), "brad", DAY, recent)).length, 2); // from the browser alone
+    assert(await go({ action: "job_save", deal: "1", from: "12:00" }, 10, 31)); assert(await go({ action: "job_save", deal: "1", from: "" }, 10, 31)); assert(await go({ action: "job_start", deal: "x" }, 10, 31)); assert(await go({ action: "job_remove", id: "nope" }, 10, 31));
+    assert.strictEqual(await go({ action: "job_remove", id: id }, 10, 40), ""); assert.deepStrictEqual(await list(), ["1 09:01"]);
+  });
+  await test("the job list shows only where there are several jobs", function () {
+    const show = function (meetings, picks, pts) {
+      return t.pageHtml({ user: "brad", day: DAY, now: at(12), nonce: "n", points: [], meetings: meetings, contact: null, setup: "x", stops: [], waits: [], picks: picks,
+        results: t.analyze(pts || [point(9, 0), point(11, 55)], t.buildSites(meetings, []), at(12)).results });
+    };
+    const both = [jobAt("1", at(9), at(11)), jobAt("2", at(11, 30), at(14))];
+    assert.strictEqual(show([both[0]], []).indexOf("Which job are you on?"), -1);
+    const h = show(both, [{ id: "a", deal: "1", start: at(9), saved: 1 }]); assert(h.indexOf("Which job are you on?") > 0); assert(h.indexOf("On this one since 9:00 AM") > 0);
+    assert(h.indexOf('data-job="2"') > 0 && h.indexOf('data-job="1"') < 0); assert(h.indexOf("Deal &#60;2&#62;") > 0 && h.indexOf("Deal <2>") < 0);
+    const left = show(both, [], [point(9, 0), point(11, 0), point(11, 40, FAR)]); assert(left.indexOf("Time on each job") > 0 && left.indexOf("data-job=\"") < 0 && left.indexOf("goes by the meeting times") > 0);
+  });
   await test("sending refuses other websites and bad lines", async function () {
     const body = JSON.stringify({ action: "zoho_send", day: DAY, deal: "1", lines: [] });
     assert.strictEqual((await call("POST", { body: body })).statusCode, 403);
