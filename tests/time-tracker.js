@@ -195,6 +195,21 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert.strictEqual((await call("POST", { headers: h, body: JSON.stringify({ action: "remove_place", key: "contact/brad" }) })).statusCode, 400);
     assert.strictEqual((await call("POST", { headers: h, body: JSON.stringify({ action: "remove_place", key: key }) })).statusCode, 200);
   });
+  await test("a removed place stays gone while Netlify still lists it", async function () {
+    const h = { host: "x", authorization: auth("brad", "made-up-password-1"), "sec-fetch-site": "same-origin" };
+    const add = JSON.stringify({ action: "add_place", name: "Slow place", lat: 45, lon: -93 });
+    await call("POST", { headers: h, body: add });
+    const name = fs.readdirSync(dir).find(function (f) { return f.indexOf("place") === 0; });
+    const r = await call("POST", { headers: h, body: JSON.stringify({ action: "remove_place", key: decodeURIComponent(name) }) });
+    fs.writeFileSync(path.join(dir, name), "1"); // still listed, as Netlify may do
+    const cookie = r.headers["Set-Cookie"].split(";")[0];
+    const page = async function (c) { return (await call("GET", { headers: Object.assign({}, h, { cookie: c }) })).body; };
+    assert((await page("")).indexOf("Slow place") > 0);
+    assert((await page("a=b; " + cookie)).indexOf("Slow place") < 0);
+    const again = await call("POST", { headers: Object.assign({}, h, { cookie: cookie }), body: add });
+    assert((await page(again.headers["Set-Cookie"].split(";")[0])).indexOf("Slow place") > 0);
+    fs.rmSync(path.join(dir, name));
+  });
   await test("page escapes names", function () {
     const h = t.pageHtml({ user: "brad", day: DAY, now: at(20), nonce: "n", points: [], meetings: [], contact: null, setup: "x",
       results: t.analyze([], t.buildSites([], [{ key: "k", name: "<img>", lat: 45, lon: -93 }]), at(20)).results });

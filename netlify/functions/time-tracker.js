@@ -564,11 +564,11 @@ function pageHtml(o) {
   h += "<p class=sub>Log only. Nothing here is written to Zoho and no one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, and deleted after " + KEEP_DAYS + " days.</p>";
   return h + "<script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg');" +
-    "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.'})}" +
+    "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.';alert('That did not save. Try again.');document.querySelectorAll('[data-remove]').forEach(function(b){b.textContent='Remove'})})}" +
     "document.getElementById('mark').onclick=function(){var n=prompt('Name this place','Shop');if(!n)return;msg.textContent='Finding where you are...';" +
     "navigator.geolocation.getCurrentPosition(function(p){send({action:'add_place',name:n,lat:p.coords.latitude,lon:p.coords.longitude})},function(){msg.textContent='The browser could not get your location. Allow location for this page and try again.'},{enableHighAccuracy:true,timeout:20000})};" +
     "document.querySelectorAll('[data-lat]').forEach(function(b){b.onclick=function(){var n=prompt('Name this place','');if(n)send({action:'add_place',name:n,lat:Number(b.dataset.lat),lon:Number(b.dataset.lon)})}});" +
-    "document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){send({action:'remove_place',key:b.dataset.remove})}});" +
+    "document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){b.textContent='Removing...';send({action:'remove_place',key:b.dataset.remove})}});" +
     "</script></body></html>";
 }
 
@@ -591,6 +591,22 @@ function signIn(event) {
   return Object.prototype.hasOwnProperty.call(PEOPLE, user) ? { user: user, password: password } : null;
 }
 
+// Netlify can keep listing a deleted entry for up to 60 seconds. The browser
+// remembers what was just removed (a short code, not the place) so the page
+// doesn't show it again meanwhile.
+function placeCode(key) {
+  return crypto.createHash("sha256").update(String(key)).digest("hex").slice(0, 16);
+}
+
+function justRemoved(event) {
+  const m = /(?:^|;\s*)tt_removed=([0-9a-f.]*)/.exec((event.headers && event.headers.cookie) || "");
+  return m ? m[1].split(".").filter(Boolean) : [];
+}
+
+function rememberRemoved(codes) {
+  return { "Set-Cookie": "tt_removed=" + codes.slice(-20).join(".") + "; Max-Age=120; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict" };
+}
+
 function answer(status, type, body, more) {
   return {
     statusCode: status, body: body,
@@ -607,7 +623,8 @@ async function showPage(store, who, event, now) {
   await Promise.all(allPoints.filter(function (k) { return k.split("/")[2] < oldest; }).map(function (k) { return store.delete(k); }));
   const points = allPoints.filter(function (k) { return k.split("/")[2] === day; }).map(readPointKey).filter(Boolean)
     .sort(function (a, b) { return a.at - b.at; });
-  const places = await readPlaces(store, who.user);
+  const removed = justRemoved(event);
+  const places = (await readPlaces(store, who.user)).filter(function (p) { return removed.indexOf(placeCode(p.key)) < 0; });
   const contact = await store.get("contact/" + who.user);
   let meetings = [];
   let zohoError = "";
@@ -644,12 +661,13 @@ async function handler(event) {
     if (msg.action === "add_place") {
       const name = String(msg.name || "").trim().slice(0, 40);
       if (!name || typeof msg.lat !== "number" || typeof msg.lon !== "number") return answer(400, "text/plain", "Bad place.");
-      await store.set("place/" + who.user + "/" + [msg.lat.toFixed(5), msg.lon.toFixed(5), Buffer.from(name).toString("hex")].join("_"), "1");
-      return answer(200, "application/json", "{\"ok\":true}");
+      const key = "place/" + who.user + "/" + [msg.lat.toFixed(5), msg.lon.toFixed(5), Buffer.from(name).toString("hex")].join("_");
+      await store.set(key, "1");
+      return answer(200, "application/json", "{\"ok\":true}", rememberRemoved(justRemoved(event).filter(function (c) { return c !== placeCode(key); })));
     }
     if (msg.action === "remove_place" && String(msg.key).indexOf("place/" + who.user + "/") === 0) {
       await store.delete(msg.key);
-      return answer(200, "application/json", "{\"ok\":true}");
+      return answer(200, "application/json", "{\"ok\":true}", rememberRemoved(justRemoved(event).concat(placeCode(msg.key))));
     }
     return answer(400, "text/plain", "Unknown action.");
   }
