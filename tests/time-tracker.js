@@ -156,7 +156,7 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
       await t.addRemoteSites(m, async function (p) {
         asked.push(p);
         if (p.indexOf("Deals/") === 0) return [{ Assets_and_Checklist: [{ Assets: { id: "11" } }, { Assets: { id: "12" } }, { Assets: { id: "13" } }] }];
-        if (p.indexOf("Equipments?") === 0) return [{ Name: "A", Location_Coordinates: "45.123451, -93.2" }, { Name: "B", Location_Coordinates: "45.123459, -93.2" }, { Name: "C", Location_Coordinates: "45.0001, -93" }];
+        if (p.indexOf("Equipments?") === 0) return [{ Name: "A", Location_Coordinates: "45.123451, -93.2" }, { Name: "B", Location_Coordinates: "45.123459, -93.2" }, { Name: "C", Location_Coordinates: "45.0001, -93.0" }];
         const rows = [{ Account: null, Location_Coordinates: "45.1234, -93.2" }];
         for (let i = 0; i < 9; i++) rows.push({ Account: { id: String(i) }, Location_Coordinates: "45.1234, " + (i < customers ? "-93.2" : "-94.9") });
         return rows;
