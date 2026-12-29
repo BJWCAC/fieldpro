@@ -69,6 +69,18 @@ function dayStart(day) {
   return ms;
 }
 
+// "10:05" on a day, as a moment in time.
+function localTime(day, hm) {
+  const want = Date.parse(day + "T" + hm + ":00Z");
+  let ms = want;
+  for (let i = 0; i < 3; i++) ms += want - local(ms).asUtc;
+  return ms;
+}
+
+function hourMinute(ms) {
+  return new Date(local(ms).asUtc).toISOString().slice(11, 16);
+}
+
 function shiftDay(day, n) {
   return new Date(Date.parse(day + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 }
@@ -322,6 +334,88 @@ async function readPlaces(store, user) {
   }).filter(function (p) { return isFinite(p.lat) && isFinite(p.lon); });
 }
 
+// ---------- waiting on the customer ----------
+
+const WAIT_REASONS = ["Process not running", "Not up to temperature", "Operator not available", "Lockout or permit", "No access to the meter", "Other"];
+
+// Nothing is ever overwritten: each change is a new entry holding the whole
+// line, and the newest one counts. A new entry shows right away, while Netlify
+// can take a minute to show a changed or deleted one.
+//   wait/<user>/<day>/<saved>_<id>_<deal>_<start>_<end, 0 while waiting>_<reason>_<1 when removed>
+async function saveWait(store, user, w, now) {
+  await store.set("wait/" + user + "/" + local(w.start).day + "/" +
+    [now, w.id, w.deal, w.start, w.end || 0, w.reason, w.gone ? 1 : 0].join("_"), "1");
+}
+
+async function readWaits(store, user, day) {
+  const newest = {};
+  (await listKeys(store, "wait/" + user + "/" + day + "/")).forEach(function (key) {
+    const f = key.split("/").pop().split("_");
+    const w = { saved: Number(f[0]), id: f[1], deal: f[2], start: Number(f[3]), end: Number(f[4]), reason: Number(f[5]), gone: f[6] === "1" };
+    if (f.length !== 7 || !isFinite(w.start) || !WAIT_REASONS[w.reason]) return;
+    if (!newest[w.id] || newest[w.id].saved < w.saved) newest[w.id] = w;
+  });
+  return Object.keys(newest).map(function (id) { return newest[id]; }).filter(function (w) { return !w.gone; })
+    .sort(function (a, b) { return a.start - b.start; });
+}
+
+// How much of the time on the job was waiting. Overlapping waits count once,
+// and waiting only counts while he was on the job. One never ended stops when
+// he left.
+function waitingTime(result, waits, now) {
+  const on = result.visits.map(function (v) { return [v.arrived, v.end]; });
+  result.gaps.forEach(function (g) { if (g.counted === g.ms) on.push([g.from, g.to]); });
+  const parts = [];
+  waits.forEach(function (w) {
+    on.forEach(function (o) {
+      const a = Math.max(w.start, o[0]);
+      const b = Math.min(w.end || now, o[1]);
+      if (b > a) parts.push([a, b]);
+    });
+  });
+  parts.sort(function (a, b) { return a[0] - b[0]; });
+  let total = 0;
+  let upTo = 0;
+  parts.forEach(function (p) {
+    total += Math.max(0, p[1] - Math.max(p[0], upTo));
+    upTo = Math.max(upTo, p[1]);
+  });
+  return total;
+}
+
+// Returns an error to show, or "" when saved.
+async function waitAction(store, user, msg, now) {
+  const day = isDay(msg.day) ? msg.day : local(now).day;
+  if (day > local(now).day || day < shiftDay(local(now).day, -KEEP_DAYS)) return "That day can't be changed.";
+  const waits = await readWaits(store, user, day);
+  const old = waits.find(function (w) { return w.id === String(msg.id || ""); });
+  if (msg.action === "wait_stop" || msg.action === "wait_remove") {
+    if (!old) return "That waiting time isn't there anymore. Refresh the page.";
+    if (msg.action === "wait_stop" && old.end) return "";
+    await saveWait(store, user, Object.assign({}, old, msg.action === "wait_stop" ? { end: now } : { gone: true }), now);
+    return "";
+  }
+  const deal = String(msg.deal || "");
+  const reason = Number(msg.reason);
+  if (!/^\d{1,25}$/.test(deal) || !Number.isInteger(reason) || !WAIT_REASONS[reason]) return "Pick a reason.";
+  if (msg.action === "wait_start") {
+    for (const w of waits.filter(function (x) { return !x.end; })) await saveWait(store, user, Object.assign({}, w, { end: now }), now);
+    await saveWait(store, user, { id: String(now), deal: deal, start: now, end: 0, reason: reason }, now);
+    return "";
+  }
+  if (msg.action === "wait_save") {
+    if (msg.id && !old) return "That waiting time isn't there anymore. Refresh the page.";
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(msg.from || "") || !/^([01]\d|2[0-3]):[0-5]\d$/.test(msg.to || "")) return "Fill in both times.";
+    const start = localTime(day, msg.from);
+    const end = localTime(day, msg.to);
+    if (end <= start) return "The end time has to be after the start time.";
+    if (end > now + 60000) return "The end time hasn't happened yet.";
+    await saveWait(store, user, { id: old ? old.id : String(now), deal: deal, start: start, end: end, reason: reason }, now);
+    return "";
+  }
+  return "Unknown action.";
+}
+
 // ---------- the phone ----------
 
 async function saveLocation(store, user, msg, now) {
@@ -478,7 +572,44 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; });
 }
 
-function siteHtml(r, now) {
+function reasonOptions(picked) {
+  return WAIT_REASONS.map(function (x, i) { return "<option value=" + i + (i === picked ? " selected" : "") + ">" + x + "</option>"; }).join("");
+}
+
+function dealPicker(meetings) {
+  const seen = meetings.filter(function (m, i) { return m.dealId && meetings.findIndex(function (x) { return x.dealId === m.dealId; }) === i; });
+  if (seen.length < 2) return "<input type=hidden name=deal value=\"" + esc(seen.length ? seen[0].dealId : "") + "\">";
+  return "<label>Job<select name=deal>" + seen.map(function (m) { return "<option value=\"" + esc(m.dealId) + "\">" + esc(m.deal) + "</option>"; }).join("") + "</select></label>";
+}
+
+// The waiting lines and buttons under a job.
+function waitHtml(r, waits, o) {
+  const meetings = r.site.meetings.filter(function (m) { return m.dealId; });
+  if (!meetings.length) return "";
+  const today = o.day === local(o.now).day;
+  let h = "";
+  if (waits.length) {
+    h += "<h3>Waiting on the customer</h3>";
+    waits.forEach(function (w) {
+      const to = w.end ? clock(w.end) : today ? "now" : "never ended";
+      h += "<div class=wait><b>" + clock(w.start) + " to " + to + (w.end || today ? " (" + length((w.end || o.now) - w.start) + ")" : "") + "</b><small>" + WAIT_REASONS[w.reason] + "</small>" +
+        "<button class=link data-waitedit=\"" + esc(w.id) + "\" data-from=\"" + hourMinute(w.start) + "\" data-to=\"" + (w.end ? hourMinute(w.end) : "") + "\" data-reason=" + w.reason + " data-deal=\"" + esc(w.deal) + "\">Fix the times</button>" +
+        "<button class=link data-waitremove=\"" + esc(w.id) + "\">Remove</button></div>";
+    });
+  }
+  if (today && !(o.waits || []).some(function (w) { return !w.end; })) {
+    h += "<form class=waitform data-wait=wait_start>" + dealPicker(meetings) + "<label>Why are you waiting?<select name=reason>" + reasonOptions(0) + "</select></label>" +
+      "<button class=main>Start waiting on customer</button></form>";
+  }
+  return h + "<details class=waitadd><summary>Add waiting time I missed</summary><form class=waitform data-wait=wait_save><input type=hidden name=id>" + dealPicker(meetings) +
+    "<label>Reason<select name=reason>" + reasonOptions(0) + "</select></label><div class=two><label>From<input type=time name=from required></label><label>To<input type=time name=to required></label></div>" +
+    "<button class=main>Save waiting time</button></form></details>";
+}
+
+function siteHtml(r, o) {
+  const now = o.now;
+  const waits = (o.waits || []).filter(function (w) { return r.site.meetings.some(function (m) { return m.dealId === w.deal; }); });
+  const waitPart = waitHtml(r, waits, o);
   const s = r.site;
   let h = "<section>";
   s.meetings.forEach(function (m) {
@@ -496,7 +627,7 @@ function siteHtml(r, now) {
   if (s.own.length) {
     h += "<p class=sub><b>Check the coordinates in Zoho.</b> Set to a CAC location instead of the customer's, so not used: " + esc(s.own.join("; ")) + "</p>";
   }
-  if (!r.visits.length) return h + "<p>Not there this day, as far as the phone shows.</p></section>";
+  if (!r.visits.length) return h + "<p>Not there this day, as far as the phone shows.</p>" + waitPart + "</section>";
   function spotName(k) {
     const names = s.spots[k].names;
     return names.length ? names[0] + (names.length > 1 ? " and " + (names.length - 1) + " more" : "") : "Site " + (k + 1);
@@ -525,6 +656,10 @@ function siteHtml(r, now) {
     }
   });
   h += "<tr class=total><th>" + (s.spots.length > 1 ? "On the job" : "On site") + "</th><td>" + length(r.total) + "</td></tr>";
+  const waited = waitingTime(r, waits, now);
+  if (waited) {
+    h += "<tr><th>Waiting</th><td>" + length(waited) + "</td></tr><tr><th>Working</th><td>" + length(Math.max(0, r.total - waited)) + "</td></tr>";
+  }
   const bySpot = s.spots.map(function (x, k) {
     return r.visits.reduce(function (t, v) { return t + (v.spot === k ? v.end - v.arrived : 0); }, 0);
   });
@@ -533,7 +668,7 @@ function siteHtml(r, now) {
       if (ms) h += "<tr><th></th><td><small>" + esc(spotName(k)) + ": " + length(ms) + "</small></td></tr>";
     });
   }
-  return h + "</table></section>";
+  return h + "</table>" + waitPart + "</section>";
 }
 
 function stopsHtml(stops) {
@@ -614,6 +749,8 @@ function pageHtml(o) {
     "small{display:block;font-weight:400;color:#52616f;font-size:14px}.pick{position:relative;cursor:pointer;white-space:nowrap}.pick svg{vertical-align:-3px}.pick:focus-within{outline:3px solid #0b5cad;outline-offset:2px}" +
     "#pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}nav a,.pick{white-space:nowrap;padding:10px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
     "button.link{border:0;padding:0 6px;min-height:0;text-decoration:underline;background:none}summary{padding:10px 0;cursor:pointer}" +
+    ".waiting{background:#fff1d6;border:2px solid #b04a00}h3{font-size:16px;margin:14px 0 4px}.wait{padding:8px 0;border-top:1px solid #d5dde4}.wait .link{padding:6px 12px 0 0}.main{background:#0b5cad;color:#fff;border-color:#0b5cad;width:100%;font-weight:600}" +
+    ".waitform{margin-top:12px}.waitform label{display:block;margin:0 0 10px;color:#52616f;font-size:15px}.waitform select,.waitform input:not([type=hidden]){display:block;width:100%;min-height:44px;margin-top:4px;padding:8px;font:17px system-ui,sans-serif;color:#17212b;background:#fff;border:1px solid #9fb0c0;border-radius:8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}" +
     ".tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs [aria-pressed=true]{background:#0b5cad;color:#fff;border-color:#0b5cad}[hidden]{display:none!important}" +
     "#map{height:58vh;min-height:320px;border-radius:8px;background:#e4e9ed;z-index:0}.dot,.num{display:inline-block;border-radius:99px;font-style:normal;color:#fff}.dot{width:12px;height:12px;margin:0 5px 0 8px}.dot:first-child{margin-left:0}" +
     ".num{min-width:28px;height:28px;line-height:26px;padding:0 6px;text-align:center;font-weight:700;font-size:14px;border:1px solid #fff;flex:none;white-space:nowrap}.job{background:#0b5cad}.place{background:#2c6e49}.stop:not(tr){background:#b04a00}.none{background:#6b7785}" +
@@ -630,13 +767,18 @@ function pageHtml(o) {
     h += "<div class=box>Phone last checked in " + esc(c) + " at " + clock(o.contact.at) + "." +
       (o.contact.saved ? "" : " That was outside work hours, so its location was not saved.") + "</div>";
   }
+  const waiting = o.day === today && (o.waits || []).find(function (w) { return !w.end; });
+  if (waiting) {
+    h += "<div class=\"box waiting\"><b>Waiting on the customer since " + clock(waiting.start) + "</b><p>" + WAIT_REASONS[waiting.reason] + "</p>" +
+      "<button class=main data-waitstop=\"" + esc(waiting.id) + "\">Ready to work, stop waiting</button></div>";
+  }
   if (o.zohoError) h += "<div class=\"box warn\">Couldn't read the Zoho meetings: " + esc(o.zohoError) + ". Refresh to try again.</div>";
   if (o.assetError) h += "<div class=\"box warn\">Couldn't read the assets on the deal, so remote sites are missing: " + esc(o.assetError) + ". Refresh to try again.</div>";
   h += "<div class=tabs><button id=tablist aria-pressed=true>List</button><button id=tabmap aria-pressed=false>Map</button></div><div id=mapview hidden>" +
     mapHtml(mapData(o.results, o.stops || [], o.points)) + "</div><div id=listview>";
   // A saved place only shows on days it was visited. A job shows either way.
   const shown = o.results.filter(function (r) { return r.site.meetings.length || r.visits.length; });
-  shown.forEach(function (r) { h += siteHtml(r, o.now); });
+  shown.forEach(function (r) { h += siteHtml(r, o); });
   h += stopsHtml(o.stops || []);
   o.meetings.filter(function (m) { return m.lat === null && !m.assets.length; }).forEach(function (m) {
     h += "<section><h2>" + esc(m.title.split(" - ")[0]) + "</h2><p class=sub>" + esc(m.deal) +
@@ -669,6 +811,11 @@ function pageHtml(o) {
     "navigator.geolocation.getCurrentPosition(function(p){send({action:'add_place',name:n,lat:p.coords.latitude,lon:p.coords.longitude})},function(){msg.textContent='The browser could not get your location. Allow location for this page and try again.'},{enableHighAccuracy:true,timeout:20000})};" +
     "document.querySelectorAll('[data-lat]').forEach(function(b){b.onclick=function(){var n=prompt('Name this place','');if(n)send({action:'add_place',name:n,lat:Number(b.dataset.lat),lon:Number(b.dataset.lon)})}});" +
     "document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){b.textContent='Removing...';send({action:'remove_place',key:b.dataset.remove})}});" +
+    "var day='" + o.day + "';function wait(b){b.day=day;return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.ok?location.reload():r.text().then(function(t){alert(r.status===400?t:'That did not save. Write down the time and try again.')})}).catch(function(){alert('No connection, so that did not save. Write down the time and add it later.')})}" +
+    "document.querySelectorAll('[data-wait]').forEach(function(f){f.onsubmit=function(e){e.preventDefault();var b={action:f.dataset.wait};new FormData(f).forEach(function(v,k){b[k]=v});var x=f.querySelector('button');x.disabled=true;wait(b).then(function(){x.disabled=false})}});" +
+    "document.querySelectorAll('[data-waitstop]').forEach(function(b){b.onclick=function(){b.disabled=true;wait({action:'wait_stop',id:b.dataset.waitstop}).then(function(){b.disabled=false})}});" +
+    "document.querySelectorAll('[data-waitremove]').forEach(function(b){b.onclick=function(){if(confirm('Remove this waiting time?'))wait({action:'wait_remove',id:b.dataset.waitremove})}});" +
+    "document.querySelectorAll('[data-waitedit]').forEach(function(b){b.onclick=function(){var d=b.closest('section').querySelector('.waitadd'),f=d.querySelector('form');d.open=true;d.querySelector('summary').textContent='Fix waiting time';f.elements.id.value=b.dataset.waitedit;f.elements.deal.value=b.dataset.deal;f.reason.value=b.dataset.reason;f.from.value=b.dataset.from;f.to.value=b.dataset.to;d.scrollIntoView({block:'center'})}});" +
     "var map=null,marks=[];function el(i){return document.getElementById(i)}" +
     "function drawMap(){if(map||!el('map')||!window.L)return;var d=JSON.parse(el('mapdata').textContent);map=L.map('map',{attributionControl:true});" +
     "L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">OpenStreetMap</a> contributors'}).addTo(map);" +
@@ -735,6 +882,9 @@ async function showPage(store, who, event, now) {
   await Promise.all(allPoints.filter(function (k) { return k.split("/")[2] < oldest; }).map(function (k) { return store.delete(k); }));
   const points = allPoints.filter(function (k) { return k.split("/")[2] === day; }).map(readPointKey).filter(Boolean)
     .sort(function (a, b) { return a.at - b.at; });
+  const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
+  await Promise.all(oldWaits.map(function (k) { return store.delete(k); }));
+  const waits = await readWaits(store, who.user, day);
   const removed = justRemoved(event);
   const places = (await readPlaces(store, who.user)).filter(function (p) { return removed.indexOf(placeCode(p.key)) < 0; });
   const contact = await store.get("contact/" + who.user);
@@ -748,7 +898,7 @@ async function showPage(store, who, event, now) {
   return answer(200, "text/html; charset=utf-8", pageHtml({
     user: who.user, day: day, now: now, nonce: nonce, points: points, meetings: meetings, zohoError: zohoError,
     contact: contact ? JSON.parse(contact) : null,
-    assetError: assetError, results: found.results, stops: found.stops,
+    assetError: assetError, waits: waits, results: found.results, stops: found.stops,
     setup: setupLink(who.user, who.password, event.headers.host)
   }), {
     // The map pictures come from OpenStreetMap, which requires the site's name (never the full address).
@@ -779,6 +929,10 @@ async function handler(event) {
       await store.set(key, "1");
       return answer(200, "application/json", "{\"ok\":true}", rememberRemoved(justRemoved(event).filter(function (c) { return c !== placeCode(key); })));
     }
+    if (String(msg.action).indexOf("wait_") === 0) {
+      const problem = await waitAction(store, who.user, msg, now);
+      return problem ? answer(400, "text/plain; charset=utf-8", problem) : answer(200, "application/json", "{\"ok\":true}");
+    }
     if (msg.action === "remove_place" && String(msg.key).indexOf("place/" + who.user + "/") === 0) {
       await store.delete(msg.key);
       return answer(200, "application/json", "{\"ok\":true}", rememberRemoved(justRemoved(event).concat(placeCode(msg.key))));
@@ -794,5 +948,6 @@ exports.handler = handler;
 exports._test = {
   local: local, dayStart: dayStart, shiftDay: shiftDay, isWorkTime: isWorkTime, meters: meters, buildSites: buildSites,
   analyze: analyze, readCoordinates: readCoordinates, addRemoteSites: addRemoteSites, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
-  pointKey: pointKey, readPointKey: readPointKey, setupLink: setupLink, mapData: mapData, pageHtml: pageHtml
+  pointKey: pointKey, readPointKey: readPointKey, saveWait: saveWait, readWaits: readWaits, waitAction: waitAction, waitingTime: waitingTime, localTime: localTime, hourMinute: hourMinute,
+  setupLink: setupLink, mapData: mapData, pageHtml: pageHtml
 };
