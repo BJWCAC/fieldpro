@@ -470,7 +470,7 @@ Brad wants actual time compared with planned time on every meeting. Two parts, t
 ### The rule
 
 - **The tracker sets the total hours** in the deal's Time / Parts (`Time_Tracker`), with the Start / Pause button as the backup.
-- **Every job is tracked, calibrations included** (Brad, 2026-12-28). This replaces the 2026-12-06 rule that calibration deals get no Time / Parts rows. Calibrations are still priced per meter, so their rows are for comparing only: `Billable` = `Not Billable`, no product, no price. Hourly jobs keep their Labor product. Nothing is written until a draft invoice shows that a `Not Billable` row stays off.
+- **Every job is tracked, calibrations included** (Brad, 2026-12-28). This replaces the 2026-12-06 rule that calibration deals get no Time / Parts rows. Calibrations are still priced per meter, so their working time goes in at `Unit_Price` 0 (see Send to Zoho). Hourly jobs go in at the Labor On-site price.
 - **Compared with two plans:** each day's actual time against that meeting's planned length, and the deal's total against its `Duration`.
 - **Several sites on one job:** the main site and every deal asset with its own `Location_Coordinates` count as the job. Driving between them counts (Brad, 2026-12-28); a stop of 10 minutes or more on the way is asked about.
 - **Doing the calibration never adds hours from Results.** The same time would be counted twice, and Time / Parts is used for billing. Results only shows where those hours went.
@@ -537,6 +537,20 @@ The process isn't running, the meter isn't up to temperature, the operator isn't
 **Billing:** the first **15 minutes** of waiting are included (Brad, 2026-12-29), counted per job per day. When he arrives early, what is past the 15 minutes counts from the scheduled time, while the full wait is still kept (2026-12-29). Still proposed: hourly jobs bill waiting at the normal rate on its own line, and per-meter calibrations bill what is past the 15 minutes once the quote terms say so. Nothing is billed by itself.
 
 **Order:** finish testing the tracker alone, and finish the Results screens as planned. Join them after both work.
+
+### Send to Zoho (2026-12-29; built on the time log page, moves into CapStone with waiting)
+
+After he leaves a job, he taps **Review and send to Zoho**, fixes any line, and taps **Send to Zoho**. Nothing is written before that tap.
+
+- **All labor passes through to the invoice for now** (Brad, 2026-12-29). `Billable` stays unused and off the layout. This replaces the `Billable` rules below.
+- **Prices:** hourly jobs at the Labor On-site price in Zoho. Working time on calibrations (`Workorder_Item_Type` starting with `Calib`) at $0 (Brad). Warranty all at $0. Waiting: $0 before the scheduled time and for the first 15 minutes after it, then the hourly price, on calibrations too. Every line's charge can be changed before sending.
+- **Each line:** `Technician`, `Start`, `Stop`, `Description`, `Products` = Labor On-site `3631313000110408064`, `Unit_Price`. The real times are always kept, so actual and planned can be compared.
+- **`Description`** can reach a customer, so it stays short: `Waiting on customer: Process not running`. The full story goes in a deal Note.
+- **Lines are only added.** The deal is read right before saving, the lines already there are sent along by `id` only, and it is read again to check. `trigger` is empty. Time already in Time / Parts for the same tech, on any of that day's jobs, is refused, so sending twice can't double it.
+- **Several jobs at one site:** the phone can't tell them apart, so no working line is picked for him.
+- **Weekend, holiday and over 8 hours:** still the regular price. The page says so for weekends and over 8 hours; the higher rate is set on the draft invoice.
+
+Checked on finished invoices 2026-12-29: hourly jobs with no quote bill the Time / Parts hours at the rate, but the line's own Description was replaced by the product's. Quoted jobs and a per-meter calibration followed the quote, and the hours weren't on the invoice at all. So for the Description to reach a calibration invoice, the invoice automation probably has to change. Brad: later. Every invoice is a draft that is approved by hand.
 
 ### Cert review time (Brad, 2026-12-27)
 
