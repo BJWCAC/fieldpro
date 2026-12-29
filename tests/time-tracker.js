@@ -215,6 +215,11 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
       results: t.analyze([], t.buildSites([], [{ key: "k", name: "<img>", lat: 45, lon: -93 }]), at(20)).results });
     assert(h.indexOf("<img>") < 0); assert(h.indexOf("&#60;img&#62;") > 0);
   });
+  await test("calendar button shows the short date and only allows days that are kept", function () {
+    const h = t.pageHtml({ user: "brad", day: DAY, now: at(12) + 86400000, nonce: "n", points: [], meetings: [], contact: null, setup: "x", results: [] });
+    assert(h.indexOf("Dec 28<input") > 0);
+    assert(h.indexOf('value="2026-12-28" min="2026-11-29" max="2026-12-29"') > 0);
+  });
   await test("setup link holds what the app needs", function () {
     const c = JSON.parse(Buffer.from(decodeURIComponent(t.setupLink("brad", "pw", "example.test").split("inline=")[1]), "base64").toString());
     assert.strictEqual(c._type, "configuration"); assert.strictEqual(c.mode, 3); assert.strictEqual(c.monitoring, 1);

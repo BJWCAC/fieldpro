@@ -88,6 +88,10 @@ function dayName(day) {
   return new Date(day + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" });
 }
 
+function shortDay(day) {
+  return new Date(day + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+}
+
 function length(ms) {
   const m = Math.round(ms / 60000);
   if (m < 60) return m + " min";
@@ -528,14 +532,17 @@ function pageHtml(o) {
   let h = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">" +
     "<meta name=robots content=noindex><title>Time log</title><style>" +
     "*{box-sizing:border-box}body{margin:0 auto;max-width:560px;padding:16px;font:17px/1.45 system-ui,sans-serif;color:#17212b;background:#f3f5f7}" +
-    "h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}p{margin:6px 0}nav{display:flex;justify-content:space-between;margin:12px 0}" +
-    "a{color:#0b5cad}nav a,button,.btn{display:inline-block;min-height:44px;padding:10px 14px;border:1px solid #9fb0c0;border-radius:8px;background:#fff;color:#0b5cad;font:inherit;text-decoration:none}" +
+    "h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}p{margin:6px 0}nav{display:flex;justify-content:space-between;gap:8px;margin:12px 0}" +
+    "a{color:#0b5cad}nav a,.pick,button,.btn{display:inline-block;min-height:44px;padding:10px 14px;border:1px solid #9fb0c0;border-radius:8px;background:#fff;color:#0b5cad;font:inherit;text-decoration:none}" +
     "section,.box{background:#fff;border-radius:10px;padding:14px;margin:12px 0}.sub{color:#52616f;font-size:15px}.warn{background:#fff1d6}" +
     "table{width:100%;border-collapse:collapse}th{width:92px;text-align:left;font-weight:400;color:#52616f;vertical-align:top;padding:7px 0}td{padding:7px 0;font-weight:600}" +
-    "small{display:block;font-weight:400;color:#52616f;font-size:14px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
+    "small{display:block;font-weight:400;color:#52616f;font-size:14px}.pick{position:relative;cursor:pointer;white-space:nowrap}.pick svg{vertical-align:-3px}.pick:focus-within{outline:3px solid #0b5cad;outline-offset:2px}" +
+    "#pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}nav a,.pick{white-space:nowrap;padding:10px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
     "button.link{border:0;padding:0 6px;min-height:0;text-decoration:underline;background:none}summary{padding:10px 0;cursor:pointer}" +
     "</style></head><body><h1>Time log: " + esc(PEOPLE[o.user].name) + "</h1><p>" + dayName(o.day) + "</p>";
   h += "<nav><a href=\"?day=" + shiftDay(o.day, -1) + "\">Day before</a>" +
+    "<label class=pick><svg width=18 height=18 viewBox=\"0 0 18 18\" fill=none stroke=currentColor stroke-width=1.6 aria-hidden=true><rect x=2 y=3.5 width=14 height=12.5 rx=2 /><path d=\"M2 7.5h14M6 1.5v4M12 1.5v4\"/></svg> " +
+    shortDay(o.day) + "<input type=date id=pick aria-label=\"Pick a day\" value=\"" + o.day + "\" min=\"" + shiftDay(today, -KEEP_DAYS) + "\" max=\"" + today + "\"></label>" +
     (o.day < today ? "<a href=\"?day=" + shiftDay(o.day, 1) + "\">Day after</a>" : "<a href=\"?\">Refresh</a>") + "</nav>";
   if (!o.contact) {
     h += "<div class=\"box warn\">The phone hasn't checked in yet.</div>";
@@ -565,6 +572,7 @@ function pageHtml(o) {
   return h + "<script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg');" +
     "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.';alert('That did not save. Try again.');document.querySelectorAll('[data-remove]').forEach(function(b){b.textContent='Remove'})})}" +
+    "var pick=document.getElementById('pick');pick.onclick=function(){try{pick.showPicker()}catch(e){}};pick.onchange=function(){if(pick.value&&pick.checkValidity())location.search='?day='+pick.value};" +
     "document.getElementById('mark').onclick=function(){var n=prompt('Name this place','Shop');if(!n)return;msg.textContent='Finding where you are...';" +
     "navigator.geolocation.getCurrentPosition(function(p){send({action:'add_place',name:n,lat:p.coords.latitude,lon:p.coords.longitude})},function(){msg.textContent='The browser could not get your location. Allow location for this page and try again.'},{enableHighAccuracy:true,timeout:20000})};" +
     "document.querySelectorAll('[data-lat]').forEach(function(b){b.onclick=function(){var n=prompt('Name this place','');if(n)send({action:'add_place',name:n,lat:Number(b.dataset.lat),lon:Number(b.dataset.lon)})}});" +
