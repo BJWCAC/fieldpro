@@ -88,6 +88,11 @@ function hourMinute(ms) {
   return new Date(local(ms).asUtc).toISOString().slice(11, 16);
 }
 
+// Times show without seconds, so they are added up without seconds too.
+function minute(ms) {
+  return Math.floor(ms / 60000) * 60000;
+}
+
 function shiftDay(day, n) {
   return new Date(Date.parse(day + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 }
@@ -171,8 +176,10 @@ function buildSites(meetings, places) {
 // points: [{ at, lat, lon, acc }]. Returns the visits and gaps for each site,
 // and the stops made anywhere else.
 function analyze(points, sites, now) {
+  now = minute(now);
   const usable = points.filter(function (p) { return p.acc <= MAX_ACCURACY_M; })
-    .sort(function (a, b) { return a.at - b.at; });
+    .sort(function (a, b) { return a.at - b.at; })
+    .map(function (p) { return Object.assign({}, p, { at: minute(p.at) }); });
   const spots = [];
   sites.forEach(function (s, i) { s.spots.forEach(function (x, k) { spots.push({ site: i, spot: k, lat: x.lat, lon: x.lon }); }); });
   const at = usable.map(function (p) {
@@ -343,15 +350,17 @@ async function readPlaces(store, user) {
 
 // ---------- waiting on the customer ----------
 
+const WAIT_NOTE_MAX = 500;
 const WAIT_REASONS = ["Process not running", "Not up to temperature", "Operator not available", "Lockout or permit", "No access to the meter", "Other"];
 
 // Nothing is ever overwritten: each change is a new entry holding the whole
 // line, and the newest one counts. Netlify can take a minute to list a new
 // entry, so the browser also carries the last few changes (recent) and they are
 // read together. Without that, a change looks like it didn't work.
-//   wait/<user>/<day>/<saved>_<id>_<deal>_<start>_<end, 0 while waiting>_<reason>_<1 when removed>
+//   wait/<user>/<day>/<saved>_<id>_<deal>_<start>_<end, 0 while waiting>_<reason>_<1 when removed>_<note, 0 for none>
+// The note's text is kept apart, under waitnote/<user>/<day>/<note>.
 async function saveWait(store, user, w, now, recent) {
-  const line = [now, w.id, w.deal, w.start, w.end || 0, w.reason, w.gone ? 1 : 0].join("_");
+  const line = [now, w.id, w.deal, w.start, w.end || 0, w.reason, w.gone ? 1 : 0, w.noteRef || 0].join("_");
   await store.set("wait/" + user + "/" + local(w.start).day + "/" + line, "1");
   if (recent) recent.push(line);
 }
@@ -370,24 +379,44 @@ async function readWaits(store, user, day, recent) {
   const lines = (await listKeys(store, "wait/" + user + "/" + day + "/")).map(function (key) { return key.split("/").pop(); });
   lines.concat(recent || []).forEach(function (line) {
     const f = line.split("_");
-    const w = { saved: Number(f[0]), id: f[1], deal: f[2], start: Number(f[3]), end: Number(f[4]), reason: Number(f[5]), gone: f[6] === "1" };
-    if (f.length !== 7 || !(w.start > 0) || !isFinite(w.end) || !isFinite(w.saved) || !WAIT_REASONS[w.reason] || local(w.start).day !== day) return;
+    const w = { saved: Number(f[0]), id: f[1], deal: f[2], start: Number(f[3]), end: Number(f[4]), reason: Number(f[5]), gone: f[6] === "1", noteRef: /^\d+$/.test(f[7] || "") ? Number(f[7]) : 0, note: "" };
+    if (f.length < 7 || f.length > 8 || !(w.start > 0) || !isFinite(w.end) || !isFinite(w.saved) || !WAIT_REASONS[w.reason] || local(w.start).day !== day) return;
     if (!newest[w.id] || newest[w.id].saved < w.saved) newest[w.id] = w;
   });
-  return Object.keys(newest).map(function (id) { return newest[id]; }).filter(function (w) { return !w.gone; })
+  const list = Object.keys(newest).map(function (id) { return newest[id]; }).filter(function (w) { return !w.gone; })
     .sort(function (a, b) { return a.start - b.start; });
+  await Promise.all(list.map(async function (w) {
+    w.start = minute(w.start);
+    w.end = minute(w.end);
+    if (w.noteRef) w.note = String(await store.get("waitnote/" + user + "/" + day + "/" + w.noteRef) || "");
+  }));
+  return list;
+}
+
+// Saves the text and returns what points to it, 0 when there is none.
+async function saveNote(store, user, day, text, now) {
+  const note = String(text || "").trim().slice(0, WAIT_NOTE_MAX);
+  if (!note) return 0;
+  await store.set("waitnote/" + user + "/" + day + "/" + now, note);
+  return now;
+}
+
+// When he was expected: the earliest meeting on this job that day.
+function scheduledStart(meetings) {
+  const starts = meetings.filter(function (m) { return m.end - m.start < ALL_DAY_H * 3600000; }).map(function (m) { return m.start; });
+  return starts.length ? Math.min.apply(null, starts) : 0;
 }
 
 // How much of the time on the job was waiting. Overlapping waits count once,
 // and waiting only counts while he was on the job. One never ended stops when
-// he left.
-function waitingTime(result, waits, now) {
+// he left. With from, only what comes after that time counts.
+function waitingTime(result, waits, now, from) {
   const on = result.visits.map(function (v) { return [v.arrived, v.end]; });
   result.gaps.forEach(function (g) { if (g.counted === g.ms) on.push([g.from, g.to]); });
   const parts = [];
   waits.forEach(function (w) {
     on.forEach(function (o) {
-      const a = Math.max(w.start, o[0]);
+      const a = Math.max(w.start, o[0], from || 0);
       const b = Math.min(w.end || now, o[1]);
       if (b > a) parts.push([a, b]);
     });
@@ -428,7 +457,7 @@ async function waitAction(store, user, msg, now, recent) {
     const running = waits.filter(function (x) { return !x.end; });
     if (running.some(function (w) { return w.deal === deal && w.reason === reason; })) return "";
     for (const w of running) await saveWait(store, user, Object.assign({}, w, { end: now }), now, recent);
-    await saveWait(store, user, { id: id, deal: deal, start: now, end: 0, reason: reason }, now, recent);
+    await saveWait(store, user, { id: id, deal: deal, start: now, end: 0, reason: reason, noteRef: await saveNote(store, user, day, msg.note, now) }, now, recent);
     return "";
   }
   if (msg.action === "wait_save") {
@@ -439,7 +468,8 @@ async function waitAction(store, user, msg, now, recent) {
     if (!end && start > now) return "The start time hasn't happened yet.";
     if (end && end <= start) return "The end time has to be after the start time.";
     if (end > now + 60000) return "The end time hasn't happened yet.";
-    await saveWait(store, user, { id: old ? old.id : String(now), deal: deal, start: start, end: end, reason: reason }, now, recent);
+    await saveWait(store, user, { id: old ? old.id : String(now), deal: deal, start: start, end: end, reason: reason,
+      noteRef: old && String(msg.note || "").trim() === old.note ? old.noteRef : await saveNote(store, user, day, msg.note, now) }, now, recent);
     return "";
   }
   return "Unknown action.";
@@ -700,22 +730,23 @@ function waitHtml(r, waits, o) {
   const meetings = r.site.meetings.filter(function (m) { return m.dealId; });
   if (!meetings.length) return "";
   const today = o.day === local(o.now).day;
+  const noteBox = "<label>Notes (optional)<textarea name=note rows=3 maxlength=" + WAIT_NOTE_MAX + " placeholder=\"Who you spoke with, what wasn't ready\"></textarea></label>";
   let h = "";
   if (waits.length) {
     h += "<h3>Waiting on the customer</h3>";
     waits.forEach(function (w) {
       const to = w.end ? clock(w.end) : today ? "now" : "never ended";
-      h += "<div class=wait><b>" + clock(w.start) + " to " + to + (w.end || today ? " (" + length((w.end || o.now) - w.start) + ")" : "") + "</b><small>" + WAIT_REASONS[w.reason] + "</small>" +
-        "<button class=link data-waitedit=\"" + esc(w.id) + "\" data-from=\"" + hourMinute(w.start) + "\" data-to=\"" + (w.end ? hourMinute(w.end) : "") + "\" data-reason=" + w.reason + " data-deal=\"" + esc(w.deal) + "\">Fix the times</button>" +
+      h += "<div class=wait><b>" + clock(w.start) + " to " + to + (w.end || today ? " (" + length((w.end || o.now) - w.start) + ")" : "") + "</b><small>" + WAIT_REASONS[w.reason] + "</small>" + (w.note ? "<p class=note>" + esc(w.note) + "</p>" : "") +
+        "<button class=link data-waitedit=\"" + esc(w.id) + "\" data-from=\"" + hourMinute(w.start) + "\" data-to=\"" + (w.end ? hourMinute(w.end) : "") + "\" data-reason=" + w.reason + " data-deal=\"" + esc(w.deal) + "\" data-note=\"" + esc(w.note) + "\">Fix or add a note</button>" +
         "<button class=link data-waitremove=\"" + esc(w.id) + "\">Remove</button></div>";
     });
   }
   if (today && !(o.waits || []).some(function (w) { return !w.end; })) {
-    h += "<form class=waitform data-wait=wait_start>" + dealPicker(meetings) + "<label>Why are you waiting?<select name=reason>" + reasonOptions(0) + "</select></label>" +
+    h += "<form class=waitform data-wait=wait_start>" + dealPicker(meetings) + "<label>Why are you waiting?<select name=reason>" + reasonOptions(0) + "</select></label>" + noteBox +
       "<button class=main>Start waiting on customer</button></form>";
   }
   return h + "<details class=waitadd><summary>Add waiting time I missed</summary><form class=waitform data-wait=wait_save><input type=hidden name=id>" + dealPicker(meetings) +
-    "<label>Reason<select name=reason>" + reasonOptions(0) + "</select></label><div class=two><label>From<input type=time name=from required></label><label>To<input type=time name=to required></label></div><p class=sub data-running hidden>Leave To empty if you're still waiting.</p>" +
+    "<label>Reason<select name=reason>" + reasonOptions(0) + "</select></label><div class=two><label>From<input type=time name=from required></label><label>To<input type=time name=to required></label></div><p class=sub data-running hidden>Leave To empty if you're still waiting.</p>" + noteBox +
     "<button class=main>Save waiting time</button></form></details>";
 }
 
@@ -771,8 +802,10 @@ function siteHtml(r, o) {
   h += "<tr class=total><th>" + (s.spots.length > 1 ? "On the job" : "On site") + "</th><td>" + length(r.total) + "</td></tr>";
   const waited = waitingTime(r, waits, now);
   if (waited) {
-    const past = waited - WAIT_INCLUDED_MIN * 60000;
-    h += "<tr><th>Waiting</th><td>" + length(waited) + "<small>" + (past >= 60000 ? length(past) + " past the " + WAIT_INCLUDED_MIN + " minutes included." : "Within the " + WAIT_INCLUDED_MIN + " minutes included.") + "</small></td></tr><tr><th>Working</th><td>" + length(Math.max(0, r.total - waited)) + "</td></tr>";
+    const due = scheduledStart(r.site.meetings);
+    const early = waitingTime(r, waits, now) > waitingTime(r, waits, now, due);
+    const past = waitingTime(r, waits, now, due) - WAIT_INCLUDED_MIN * 60000;
+    h += "<tr><th>Waiting</th><td>" + length(waited) + "<small>" + (past >= 60000 ? length(past) + " past the " + WAIT_INCLUDED_MIN + " minutes included" : "Within the " + WAIT_INCLUDED_MIN + " minutes included") + (early ? ", counted from " + clock(due) + " when you were scheduled." : ".") + "</small></td></tr><tr><th>Working</th><td>" + length(Math.max(0, r.total - waited)) + "</td></tr>";
   }
   const bySpot = s.spots.map(function (x, k) {
     return r.visits.reduce(function (t, v) { return t + (v.spot === k ? v.end - v.arrived : 0); }, 0);
@@ -852,6 +885,7 @@ function setupLink(user, password, host) {
 }
 
 function pageHtml(o) {
+  o = Object.assign({}, o, { now: minute(o.now) });
   const today = local(o.now).day;
   let h = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">" +
     "<meta name=robots content=noindex><title>Time log</title><style>" +
@@ -864,7 +898,7 @@ function pageHtml(o) {
     "#pick{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}nav a,.pick{white-space:nowrap;padding:10px}.gap td,.gap th{background:#f7f2e6}.stop td,.stop th{border-top:1px solid #d5dde4}.total td,.total th{border-top:2px solid #17212b}" +
     "button.link{border:0;padding:0 6px;min-height:0;text-decoration:underline;background:none}summary{padding:10px 0;cursor:pointer}" +
     ".shift{border:2px solid #2c6e49}.waiting{background:#fff1d6;border:2px solid #b04a00}h3{font-size:16px;margin:14px 0 4px}.wait{padding:8px 0;border-top:1px solid #d5dde4}.wait .link{padding:6px 12px 0 0}.main{background:#0b5cad;color:#fff;border-color:#0b5cad;width:100%;font-weight:600}" +
-    ".waitform{margin-top:12px}.waitform label{display:block;margin:0 0 10px;color:#52616f;font-size:15px}.waitform select,.waitform input:not([type=hidden]){display:block;width:100%;min-height:44px;margin-top:4px;padding:8px;font:17px system-ui,sans-serif;color:#17212b;background:#fff;border:1px solid #9fb0c0;border-radius:8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}" +
+    ".waitform{margin-top:12px}.waitform label{display:block;margin:0 0 10px;color:#52616f;font-size:15px}.note{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.waitform select,.waitform textarea,.waitform input:not([type=hidden]){display:block;width:100%;min-height:44px;margin-top:4px;padding:8px;font:17px system-ui,sans-serif;color:#17212b;background:#fff;border:1px solid #9fb0c0;border-radius:8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}" +
     ".tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs [aria-pressed=true]{background:#0b5cad;color:#fff;border-color:#0b5cad}[hidden]{display:none!important}" +
     "#map{height:58vh;min-height:320px;border-radius:8px;background:#e4e9ed;z-index:0}.dot,.num{display:inline-block;border-radius:99px;font-style:normal;color:#fff}.dot{width:12px;height:12px;margin:0 5px 0 8px}.dot:first-child{margin-left:0}" +
     ".num{min-width:28px;height:28px;line-height:26px;padding:0 6px;text-align:center;font-weight:700;font-size:14px;border:1px solid #fff;flex:none;white-space:nowrap}.job{background:#0b5cad}.place{background:#2c6e49}.stop:not(tr){background:#b04a00}.none{background:#6b7785}" +
@@ -938,7 +972,7 @@ function pageHtml(o) {
     "document.querySelectorAll('[data-shift]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:b.dataset.shift},b)}});" +
     "document.querySelectorAll('[data-waitstop]').forEach(function(b){b.onclick=function(){b.dataset.t=b.textContent;wait({action:'wait_stop',id:b.dataset.waitstop},b)}});" +
     "document.querySelectorAll('[data-waitremove]').forEach(function(b){b.onclick=function(){if(confirm('Remove this waiting time?')){b.dataset.t=b.textContent;wait({action:'wait_remove',id:b.dataset.waitremove},b)}}});" +
-    "document.querySelectorAll('[data-waitedit]').forEach(function(b){b.onclick=function(){var d=b.closest('section').querySelector('.waitadd'),f=d.querySelector('form');d.open=true;d.querySelector('summary').textContent='Fix waiting time';f.elements.to.required=!!b.dataset.to;f.querySelector('[data-running]').hidden=!!b.dataset.to;f.elements.id.value=b.dataset.waitedit;f.elements.deal.value=b.dataset.deal;f.reason.value=b.dataset.reason;f.from.value=b.dataset.from;f.to.value=b.dataset.to;d.scrollIntoView({block:'center'})}});" +
+    "document.querySelectorAll('[data-waitedit]').forEach(function(b){b.onclick=function(){var d=b.closest('section').querySelector('.waitadd'),f=d.querySelector('form');d.open=true;d.querySelector('summary').textContent='Fix waiting time or note';f.elements.to.required=!!b.dataset.to;f.querySelector('[data-running]').hidden=!!b.dataset.to;f.elements.id.value=b.dataset.waitedit;f.elements.deal.value=b.dataset.deal;f.reason.value=b.dataset.reason;f.elements.note.value=b.dataset.note;f.from.value=b.dataset.from;f.to.value=b.dataset.to;d.scrollIntoView({block:'center'})}});" +
     "var map=null,marks=[];function el(i){return document.getElementById(i)}" +
     "function drawMap(){if(map||!el('map')||!window.L)return;var d=JSON.parse(el('mapdata').textContent);map=L.map('map',{attributionControl:true});" +
     "L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">OpenStreetMap</a> contributors'}).addTo(map);" +
@@ -1005,7 +1039,7 @@ async function showPage(store, who, event, now) {
   await Promise.all(allPoints.filter(function (k) { return k.split("/")[2] < oldest; }).map(function (k) { return store.delete(k); }));
   const points = allPoints.filter(function (k) { return k.split("/")[2] === day; }).map(readPointKey).filter(Boolean)
     .sort(function (a, b) { return a.at - b.at; });
-  const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
+  const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).concat(await listKeys(store, "waitnote/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
   await Promise.all(oldWaits.map(function (k) { return store.delete(k); }));
   const oldOther = (await listKeys(store, "plan/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; })
     .concat((await listKeys(store, "shift/" + who.user + "/")).filter(function (k) { return Number(k.split("/")[2].split("_")[0]) < now - KEEP_DAYS * 86400000; }));
@@ -1087,7 +1121,7 @@ exports.handler = handler;
 exports._test = {
   local: local, dayStart: dayStart, shiftDay: shiftDay, isWorkTime: isWorkTime, meters: meters, buildSites: buildSites,
   analyze: analyze, readCoordinates: readCoordinates, addRemoteSites: addRemoteSites, pickMeetings: pickMeetings, saveLocation: saveLocation, folderStore: folderStore,
-  pointKey: pointKey, readPointKey: readPointKey, saveWait: saveWait, readWaits: readWaits, waitAction: waitAction, waitingTime: waitingTime, localTime: localTime, hourMinute: hourMinute,
+  pointKey: pointKey, readPointKey: readPointKey, saveWait: saveWait, readWaits: readWaits, waitAction: waitAction, waitingTime: waitingTime, scheduledStart: scheduledStart, localTime: localTime, hourMinute: hourMinute,
   readShifts: readShifts, runningShift: runningShift, shiftAction: shiftAction, meetingWindows: meetingWindows,
   setupLink: setupLink, mapData: mapData, pageHtml: pageHtml
 };

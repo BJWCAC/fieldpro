@@ -330,7 +330,7 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
       return t.pageHtml({ user: "brad", day: DAY, now: at(11, 1), nonce: "n", points: pts, meetings: [m], contact: null, setup: "x", stops: [],
         waits: [{ id: "a", deal: "1", start: at(9, 30), end: to, reason: 0 }], results: t.analyze(pts, t.buildSites([m], []), at(11, 1)).results });
     };
-    assert(show(at(10, 15)).indexOf("30 min past the 15 minutes included") > 0);
+    assert(show(at(10, 15)).indexOf("30 min past the 15 minutes included.") > 0);
     assert(show(at(9, 45)).indexOf("Within the 15 minutes included") > 0);
   });
   await test("waiting comes out of the job time; overlaps and time away don't count twice", function () {
@@ -402,6 +402,41 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     await go("shift_start", at(10) + SAT); assert(await x.send(at(21, 50) + SAT, none)); assert(!(await x.send(at(22, 10) + SAT, none)));
     assert.strictEqual(t.runningShift(await t.readShifts(x.store, "brad"), at(22, 10) + SAT), undefined);
     assert(t.runningShift(await t.readShifts(t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "tt6-"))), "brad", [[at(20), at(20), 0].join("_")]), at(20, 1)));
+  });
+  await test("arriving early: waiting past the 15 minutes counts from the scheduled time", function () {
+    const show = function (start, end, planned) {
+      const pts = [point(8, 42), point(11, 0), point(11, 40, 900)];
+      const m = job(); m.assets = []; m.start = planned; m.end = at(12);
+      return t.pageHtml({ user: "brad", day: DAY, now: at(12), nonce: "n", points: pts, meetings: [m], contact: null, setup: "x", stops: [],
+        waits: [{ id: "a", deal: "1", start: start, end: end, reason: 0, note: "Spoke with <Pat>" }], results: t.analyze(pts, t.buildSites([m], []), at(12)).results });
+    };
+    const h = show(at(8, 42), at(11), at(9));
+    assert(h.indexOf("2 h 18 min<small>1 h 45 min past the 15 minutes included, counted from 9:00 AM when you were scheduled.") > 0);
+    assert(h.indexOf("Spoke with &#60;Pat&#62;") > 0); assert(h.indexOf("<Pat>") < 0);
+    assert(show(at(9, 30), at(11), at(9)).indexOf("1 h 15 min past the 15 minutes included.") > 0);
+    assert(show(at(8, 42), at(9, 10), at(9)).indexOf("Within the 15 minutes included, counted from") > 0);
+    assert.strictEqual(t.scheduledStart([{ start: at(0), end: at(24) }]), 0); // an all-day entry has no start time to go by
+  });
+  await test("minutes add up the way they are shown", function () {
+    const sec = function (h, m, s) { return at(h, m) + s * 1000; };
+    const pts = [{ at: sec(8, 42, 5), lat: 45, lon: -93, acc: 10 }, { at: sec(11, 0, 0), lat: 45, lon: -93, acc: 10 }, { at: sec(11, 40, 58), lat: 45.01, lon: -93, acc: 10 }];
+    const r = t.analyze(pts, site(), at(12)).results[0];
+    assert.strictEqual(r.total, 178 * 60000); // 8:42 to 11:40
+  });
+  await test("notes: saved, kept when stopped, changed, cleared", async function () {
+    const store = t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "tt7-")));
+    const go = function (m, h, mi) { return t.waitAction(store, "brad", m, at(h, mi)); };
+    const one = async function () { return (await t.readWaits(store, "brad", DAY))[0]; };
+    await go({ action: "wait_start", deal: "1", reason: 5, note: "  Line down.\nTold Pat. " }, 9, 1);
+    assert.strictEqual((await one()).note, "Line down.\nTold Pat.");
+    const id = (await one()).id;
+    await go({ action: "wait_stop", id: id }, 10, 0); assert.strictEqual((await one()).note, "Line down.\nTold Pat."); assert.strictEqual((await one()).end, at(10));
+    const fix = function (note, mi) { return go({ action: "wait_save", id: id, deal: "1", reason: 5, from: "09:01", to: "10:00", note: note }, 10, mi); };
+    const ref = (await one()).noteRef; await fix("Line down.\nTold Pat.", 1); assert.strictEqual((await one()).noteRef, ref);
+    await fix("x".repeat(900), 2); assert.strictEqual((await one()).note.length, 500);
+    await fix("", 3); assert.strictEqual((await one()).note, ""); assert.strictEqual((await one()).noteRef, 0);
+    await store.set("wait/brad/" + DAY + "/" + [1, "older", "1", at(8), at(8, 30), 0, 0].join("_"), "1"); // saved before notes existed
+    assert.strictEqual((await t.readWaits(store, "brad", DAY)).length, 2);
   });
   await test("setup link holds what the app needs", function () {
     const c = JSON.parse(Buffer.from(decodeURIComponent(t.setupLink("brad", "pw", "example.test").split("inline=")[1]), "base64").toString());
