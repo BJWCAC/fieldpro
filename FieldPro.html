@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=439"/>
+<link rel="stylesheet" href="src/styles.css?v=440"/>
 
 </head>
 <body autocomplete="off">
@@ -588,6 +588,7 @@
       <ul>
         <li>Confirm or change the active deal, then let the deal download — or tap <strong>Refresh from Zoho</strong>.</li>
         <li>Scan the AMD label (and nameplate), search, or tap a <strong>To do</strong> row to start that asset. The AMD number picks the asset; the serial is only checked.</li>
+        <li><strong>Add new asset</strong> copies one like it: change the serial number and name, and it goes in Zoho and on this deal. <strong>Add another like this</strong> keeps going for a batch. Needs a signal.</li>
         <li>Pick the result type, then set up the Certificate: Instrument Type, Tolerance Standard, specs, standards used, site temperature and humidity. A value marked <strong>From asset spec — confirm</strong> needs a tap before readings.</li>
         <li>Every change is saved on this phone at once. Leaving the tab or closing the app reopens the same asset; its row shows <strong>In progress</strong>.</li>
         <li><strong>Start As Found</strong> walks the points in order. Type each reading, or tap <strong>Read from photo</strong>, check the numbers against the photo, and tap <strong>Use</strong>. In or out of tolerance shows right away; Zoho's result is the final one. Adjustment and As Left come in the next update.</li>
@@ -624,6 +625,7 @@
       <div id="results-progress-detail" style="font-size:11px;color:var(--dim)"></div>
     </div>
     <button type="button" class="bb-lg bfull" style="margin-bottom:10px" onclick="scanResultsAsset()">Scan label or nameplate</button>
+    <button type="button" class="bw bfull" style="margin-bottom:10px" onclick="resultsAddStart()">Add new asset</button>
     <input id="results-search" type="text" placeholder="Search AMD number, name, or serial" oninput="renderResultsLists()" data-no-auto-advance style="margin-bottom:10px;width:100%;box-sizing:border-box"/>
     <div class="card" style="margin-bottom:10px">
       <div class="stitle" id="results-todo-title">To do</div>
@@ -1285,15 +1287,16 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=439"></script>
-<script src="src/app.js?v=439"></script>
-<script src="src/photo-framing.js?v=439"></script>
-<script src="src/report-links.js?v=439"></script>
-<script src="src/results-setup.js?v=439"></script>
-<script src="src/results-readings.js?v=439"></script>
-<script src="src/notes.js?v=439"></script>
-<script src="src/backup.js?v=439"></script>
-<script src="src/tab-order.js?v=439"></script>
+<script src="src/accounts-map.js?v=440"></script>
+<script src="src/app.js?v=440"></script>
+<script src="src/photo-framing.js?v=440"></script>
+<script src="src/report-links.js?v=440"></script>
+<script src="src/results-setup.js?v=440"></script>
+<script src="src/results-readings.js?v=440"></script>
+<script src="src/results-add.js?v=440"></script>
+<script src="src/notes.js?v=440"></script>
+<script src="src/backup.js?v=440"></script>
+<script src="src/tab-order.js?v=440"></script>
 
 </body>
 </html>

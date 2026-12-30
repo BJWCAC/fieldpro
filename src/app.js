@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="439";
+var FP_VERSION="440";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1911,6 +1911,20 @@ function scanResultsAsset(){
   // Screen 2: src/results-setup.js
   if(typeof resultsStartScan==="function")resultsStartScan();
 }
+// An asset put on the deal since the download (on the Assets tab, or another
+// phone) needs its unit, range and last result too, not only its name.
+async function resultsFetchNewAssets(dealId){
+  var ids=resultsDealAssetIds(A.resultsDealAssets).filter(function(id){return !(A.resultsEquipment||{})[id];}).slice(0,10);
+  if(!ids.length)return;
+  var er=await zohoProxyFetch({action:"get_equipment_batch",ids:ids},ZOHO_FETCH_MS),ej=await er.json();
+  var lr=await zohoProxyFetch({action:"get_last_results",ids:ids},ZOHO_FETCH_MS),lj=await lr.json();
+  if(A.resultsDealIdLoaded!==dealId||!ej||!ej.ok||!ej.data||!lj||!lj.ok||!lj.data)return;
+  A.resultsEquipment=Object.assign({},A.resultsEquipment,resultsSlimEquipment(ej.data));
+  A.resultsLast=Object.assign({},A.resultsLast,resultsSlimLastResults(lj.data));
+  var at=(A.resultsDownload&&A.resultsDownload.downloadedAt)||new Date().toISOString();
+  await fpIdbResultsPutMany([{key:resultsCacheKey("assets",dealId),downloadedAt:at,data:A.resultsEquipment},{key:resultsCacheKey("last",dealId),downloadedAt:at,data:A.resultsLast}]);
+  renderResultsLists();
+}
 async function refreshResultsDealAssetsOnly(){
   if(!A.sel)return;
   var dealId=A.sel.id;
@@ -1929,6 +1943,7 @@ async function refreshResultsDealAssetsOnly(){
     A.resultsDealAssets=rows;
     A.resultsDownload.assetCount=resultsDealAssetIds(rows).length;
     renderResultsLists();
+    await resultsFetchNewAssets(dealId);
   }catch(e){}
 }
 // "Save for this asset" on Certificate setup: writes the asset's own

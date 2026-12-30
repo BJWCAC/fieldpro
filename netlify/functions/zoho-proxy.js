@@ -1,6 +1,6 @@
 const https = require("https");
 const crypto = require("crypto");
-var PROXY_BUILD = "302";
+var PROXY_BUILD = "303";
 
 // Reasons carried over from the last visit (docs/RESULTS_TAB_DESIGN.md, "Reasons
 // from last time"). The weekly Recurring Work check copies the Recurring Work
@@ -1583,6 +1583,24 @@ exports.handler = async function(event) {
       } catch (ce) {
         return confirmFail(502, (ce && ce.message) || "Could not confirm the reason");
       }
+    }
+
+    // One customer's assets, newest first, to pick a pattern for a new asset
+    // (Results tab, Add new asset). Read only.
+    if (data.action === "get_account_equipment") {
+      var accEquipId = String(data.account_id || "").trim();
+      if (!/^\d{10,}$/.test(accEquipId)) return { statusCode: 400, headers: h, body: JSON.stringify({ ok: false, error: "account_id required" }) };
+      var accEquipResult = await req({
+        hostname: "www.zohoapis.com",
+        path: "/crm/v3/Equipments/search?criteria=" + encodeURIComponent("(Account:equals:" + accEquipId + ")") + "&fields=Name,CAC_Asset_ID,Serial_Number,Asset_Model_Number,Asset_Brand,Asset_Type,Account&sort_by=id&sort_order=desc&per_page=200",
+        method: "GET",
+        headers: { "Authorization": "Zoho-oauthtoken " + token }
+      });
+      if (accEquipResult.status === 204) return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: [] }) };
+      if (accEquipResult.status < 200 || accEquipResult.status >= 300) return { statusCode: accEquipResult.status, headers: h, body: accEquipResult.body };
+      var accEquipRows = [];
+      try { accEquipRows = JSON.parse(accEquipResult.body).data || []; } catch (aee) {}
+      return { statusCode: 200, headers: h, body: JSON.stringify({ ok: true, data: accEquipRows }) };
     }
 
     if (data.action === "get_equipment_batch") {

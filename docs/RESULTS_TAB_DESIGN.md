@@ -147,6 +147,18 @@ Built in `src/results-setup.js`; reads the deal download only, writes nothing to
 - **+/−** beside each number box changes the sign, because some phone number pads have no minus key.
 - **As Found done** opens a placeholder with the count of points read. The adjustment and As Left come next.
 
+### Add new asset as built (v440, 2026-12-30)
+
+`src/results-add.js`. For jobs where most of the assets are new to CAC and alike.
+
+- **Add new asset** on screen 1 lists the customer's assets (new read-only proxy action `get_account_equipment`, build 303) and can search every customer. Pick one like it; the tech changes serial, name / designator, model, building and customer's number. A first-of-its-kind asset is still entered on the Assets tab.
+- **Not copied:** serial numbers, AMD number, customer's number, GPS, install date, description, nameplate notes, calibration / K factor, and the input / output rows. `Model_AI_Specs` copies only when the model is the same. The deal's customer owns the new asset.
+- **Writes** with the Assets tab's own actions: `create_equipment`, `link_equipment_to_deal`, then `activate_equipment_category_layout` (both passes) behind the screen, one asset at a time.
+- **Never twice:** a serial already used by this customer asks first (it never blocks). No answer from Zoho says so, and trying again asks first. A failed deal link waits in Pending Sync (`deal_asset_link`).
+- **Setup copies too.** `like:<deal>` in the `results_cache` store remembers what each new asset was copied from. Its Certificate setup starts from the nearest like unit with a setup on this phone, else from the certificate the first was copied from. Readings, site temperature and humidity, and test gas lot never copy, and the other unit's readings never show as its last visit.
+- **Assets added elsewhere** (Assets tab, another phone) now arrive with their unit, range and last result, not only their name (`resultsFetchNewAssets`).
+- A point with no `Description` is named by its setup value (`start`).
+
 ### Standard required to submit (decided 2026-12-04)
 
 - **Submit needs at least 1 standard** (Brad). Save draft does not.

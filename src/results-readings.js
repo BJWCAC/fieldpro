@@ -46,7 +46,9 @@ function resultsEnsurePoints(s){
   occ(s.inputs);occ(s.outputs);
   var ins=s.inputs.filter(function(r){return !resultsRowBlank(r,"value");});
   var outs=s.outputs.filter(function(r){return !resultsRowBlank(r,"applied");});
-  ins.forEach(function(r){if(!r.pid)r.pid=resultsNewPid();});
+  // start: the setup value, kept when a photo or the tech changes Applied. It names
+  // a point with no Description, and is what a like unit's setup copies.
+  ins.forEach(function(r){if(!r.pid)r.pid=resultsNewPid();if(r.start===undefined)r.start=r.value;});
   var taken={};
   outs.forEach(function(o){if(o.pid)taken[o.pid]=true;});
   outs.forEach(function(o){
@@ -70,7 +72,7 @@ function resultsPoints(s){
     used[r.pid]=true;out.push({pid:r.pid,input:r,output:o});
   });
   (s.outputs||[]).forEach(function(r){if(r.pid&&!used[r.pid]){used[r.pid]=true;out.push({pid:r.pid,input:null,output:r});}});
-  out.forEach(function(p,i){p.name=String((p.input||p.output).description||"").trim()||"Point "+(i+1);});
+  out.forEach(function(p,i){p.name=String((p.input||p.output).description||"").trim()||(p.input?resultsFmtNum(p.input.start):"")||"Point "+(i+1);});
   return out;
 }
 // Zoho's As Found In Tol, exactly: tolerance = the larger of |Value| x % / 100 and
