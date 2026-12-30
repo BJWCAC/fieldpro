@@ -83,7 +83,9 @@ var fakeDb={
 function fpIdbOpen(){return Promise.resolve(fakeDb);}
 function fpIdbResetConnection(){}
 
+function resultsMeterAvailable(){return false;}
 eval(setupSrc);
+eval(fs.readFileSync(path.join(__dirname,"../src/results-readings.js"),"utf8").replace(/\r\n/g,"\n"));
 
 // ---- A downloaded deal (what screen 1 holds in memory) ----
 var A={};
@@ -209,7 +211,7 @@ async function run(){
   check("Customer Supplied with a Manufacturer last cert asks the tech",resultsStartBlockers(cs).indexOf("Enter the customer's tolerance %")>=0);
   var cs2=resultsBuildSetup({equipment:A.resultsEquipment.a1,last:custLast,picklists:A.resultsPicklists});
   check("Customer Supplied copies from a last cert that also used customer tolerances",cs2.toleranceStandard==="Customer Supplied Tolerances"&&cs2.tolerance.pct===5&&cs2.tolerance.pctFrom==="last");
-  check("a copied customer % still needs the basis and who gave it",resultsStartBlockers(cs2).indexOf("Pick the customer tolerance basis (Span / Reading)")>=0&&resultsStartBlockers(cs2).indexOf("Enter who gave the customer tolerance")>=0);
+  check("a copied customer % still needs the basis and who gave it",resultsStartBlockers(cs2).indexOf("Pick the customer tolerance basis (of reading / of span)")>=0&&resultsStartBlockers(cs2).indexOf("Enter who gave the customer tolerance")>=0);
   cs2.tolerance.basis="Reading";cs2.tolerance.source="Austin Energy spec sheet";
   check("Customer shows Manufacturer beside it",resultsToleranceCompareText(cs2)==="Customer 5% · Manufacturer 0.075%",resultsToleranceCompareText(cs2));
   check("customer notes line is kept for Finish",resultsCustomerNotesLine(cs2)==="Customer tolerance 5% of reading (manufacturer 0.075%), per Austin Energy spec sheet",resultsCustomerNotesLine(cs2));
@@ -328,7 +330,7 @@ async function run(){
   check("Start As Found is blocked until the spec value is confirmed",resultsUi().mode==="setup"&&A.resultsDraft.setup.tolerance.confirmed===false);
   resultsConfirmTolerance();await flush();
   resultsStartAsFound();await flush();
-  check("Start As Found opens the readings placeholder",resultsUi().mode==="start_placeholder"&&flowHtml().indexOf("Readings come in the next update")>=0);
+  check("Start As Found opens the readings screen",resultsUi().mode==="readings"&&A.resultsDraft.screen==="readings");
 
   // ==== Calibration requirements: asset, then customer default, then last cert / spec ====
   seedDeal();

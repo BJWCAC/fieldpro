@@ -367,6 +367,20 @@ body.light .hist-card{background:#fff}
 .results-std,.results-std-chip{border-top:1px solid var(--bdr);padding:8px 0}
 .results-std-chip{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .results-std.past .results-std-main,.results-std-chip.past b{color:var(--red)}
+.results-out{font-size:14px;color:var(--red);font-weight:700;margin:4px 0}
+.results-numrow{display:flex;align-items:flex-start;gap:8px}
+.results-numrow .results-input{flex:1 1 auto;min-width:0}
+.results-flow .results-sign{flex:0 0 52px;padding:0}
+.results-specline{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:700}
+.results-active{border:2px solid var(--amber)}
+.results-ptrow{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px;background:none;border:0;border-top:1px solid var(--bdr);color:inherit;font:inherit;font-size:13px;text-align:left;text-transform:none;letter-spacing:0}
+.results-u{text-transform:none;letter-spacing:0}
+.results-specline .results-btn{flex:0 0 auto}
+.results-ptrow.on{box-shadow:inset 4px 0 0 var(--amber)}
+.results-ptrow b{flex:0 0 30%;overflow-wrap:anywhere}
+.results-ptval{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.results-ptmark{flex:0 0 46px;text-align:right;white-space:nowrap}
+.results-photo{display:block;width:100%;max-height:300px;object-fit:contain;border-radius:8px;margin:8px 0;background:#0b1513}
 .results-inprogress{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:10px;background:#b45309;color:#fff;font-size:11px;font-weight:700;vertical-align:middle}
 
 /* Notes tab (v417) */
