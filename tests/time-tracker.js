@@ -666,6 +666,73 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const bad = fakeZoho([], { fail: function (m, w) { return w.indexOf("v8/Events/") === 0; } }); assert(/old times/.test((await t.sendJob(job1({ meeting: "900" }), bad.call)).warnings[0]));
     const none = fakeZoho(); await t.sendJob(job1(), none.call); assert(!none.writes.some(function (w) { return w.where.indexOf("v8/Events/") === 0; }));
   });
+  const shopStore = function () { const st = t.folderStore(fs.mkdtempSync(path.join(os.tmpdir(), "ttS-"))); const recent = []; return {
+    go: function (m, h, mi) { return t.shopAction(st, "brad", m, at(h, mi), recent); }, recent: recent,
+    list: async function () { return (await t.readShop(st, "brad", DAY, recent)).map(function (x) { return x.deal + " " + t.hourMinute(x.start) + " " + (x.end ? t.hourMinute(x.end) : "on"); }); },
+    raw: function () { return t.readShop(st, "brad", DAY, recent); } }; };
+  await test("shop job: start, tap twice, switch, pause, start again, fix, remove", async function () {
+    const s = shopStore();
+    assert.strictEqual(await s.go({ action: "shop_start", deal: "1" }, 9, 0), ""); await s.go({ action: "shop_start", deal: "1" }, 9, 0); await s.go({ action: "shop_start", deal: "1" }, 9, 5);
+    assert.deepStrictEqual(await s.list(), ["1 09:00 on"]);
+    await s.go({ action: "shop_start", deal: "2" }, 10, 0); assert.deepStrictEqual(await s.list(), ["1 09:00 10:00", "2 10:00 on"]);
+    await s.go({ action: "shop_stop" }, 11, 30); await s.go({ action: "shop_start", deal: "1" }, 13, 0); assert.deepStrictEqual(await s.list(), ["1 09:00 10:00", "2 10:00 11:30", "1 13:00 on"]);
+    const id = (await s.raw())[1].id;
+    assert(/overlaps/.test(await s.go({ action: "shop_save", id: id, from: "09:30", to: "11:00" }, 13, 5)));
+    assert.strictEqual(await s.go({ action: "shop_save", id: id, from: "10:15", to: "11:00" }, 13, 5), "");
+    assert.strictEqual(await s.go({ action: "shop_remove", id: (await s.raw())[0].id }, 13, 6), ""); assert.deepStrictEqual(await s.list(), ["2 10:15 11:00", "1 13:00 on"]);
+    assert.strictEqual(await s.go({ action: "shop_start", deal: "3" }, 14, 0), ""); await s.go({ action: "shop_stop" }, 14, 0); // a wrong tap
+    assert.deepStrictEqual(await s.list(), ["2 10:15 11:00", "1 13:00 14:00"]);
+  });
+  await test("shop job: bad times and past days", async function () {
+    const s = shopStore();
+    for (const m of [{ deal: "x", from: "09:00" }, { deal: "1", from: "" }, { deal: "1", from: "13:00" }, { deal: "1", from: "10:00", to: "09:00" }, { deal: "1", from: "09:00", to: "13:00" }, { deal: "1", id: "nope", from: "09:00" }]) assert(await s.go(Object.assign({ action: "shop_save" }, m), 12, 0));
+    assert(/over/.test(await s.go({ action: "shop_save", day: DAY, deal: "1", from: "09:00", to: "" }, 36, 0))); assert(/over/.test(await s.go({ action: "shop_stop", day: DAY }, 36, 0)));
+    assert.strictEqual(await s.go({ action: "shop_save", day: DAY, deal: "1", from: "09:00", to: "10:00" }, 36, 0), ""); assert.strictEqual(await s.go({ action: "shop_save", day: DAY, deal: "1", from: "09:00", to: "10:00" }, 36, 1), "");
+    assert.deepStrictEqual(await s.list(), ["1 09:00 10:00"]);
+    // starting earlier than the job that is running
+    const r = shopStore(); await r.go({ action: "shop_start", deal: "1" }, 11, 0); assert(/started another job/.test(await r.go({ action: "shop_save", deal: "2", from: "10:30", to: "" }, 11, 30)));
+    assert.strictEqual(await r.go({ action: "shop_save", deal: "2", from: "11:10", to: "" }, 11, 30), ""); assert.deepStrictEqual(await r.list(), ["1 11:00 11:10", "2 11:10 on"]);
+  });
+  const bench = function (a, b, pts, h, day) { return t.shopTime([{ id: "a", deal: "1", start: a, end: b, saved: 1 }], pts, day || DAY, at(h || 20))[0]; };
+  const kept = function (x) { return x.parts.map(function (p) { return t.hourMinute(p[0]) + " " + t.hourMinute(p[1]); }); };
+  await test("shop job: the phone takes out lunch, and stops it when he went home", function () {
+    const day = [point(7, 30, FAR * 5), point(7, 58), point(12, 0, FAR), point(12, 45), point(16, 30, FAR), point(17, 0, FAR * 5)];
+    assert.deepStrictEqual(kept(bench(at(8, 5), at(16, 0), day)), ["08:05 12:00", "12:45 16:00"]);
+    const forgot = bench(at(13, 0), 0, day); assert.deepStrictEqual(kept(forgot), ["13:00 16:30"]); assert.strictEqual(forgot.gone, at(16, 30)); assert(forgot.running);
+    const next = bench(at(13, 0), 0, day, 34); assert(!next.running && !next.open); assert.deepStrictEqual(kept(next), ["13:00 16:30"]);
+    assert.deepStrictEqual(kept(bench(at(8, 5), at(9), [point(7, 58), point(8, 20, FAR), point(8, 26), point(9, 30)])), ["08:05 09:00"]); // out for 6 minutes
+  });
+  await test("shop job: a quiet phone, no phone, or a late first location changes nothing", function () {
+    assert.deepStrictEqual(kept(bench(at(8), at(16), [point(7, 50)])), ["08:00 16:00"]); assert.deepStrictEqual(kept(bench(at(8), at(16), [])), ["08:00 16:00"]);
+    assert.deepStrictEqual(kept(bench(at(8, 10), at(16), [point(7, 30, FAR * 5), point(8, 20), point(11, 0), point(15, 0)])), ["08:10 16:00"]); // still showed home at first
+    const open = bench(at(8), 0, [point(7, 50)], 34); assert(open.open); assert.deepStrictEqual(kept(open), []);
+  });
+  const inHouse = function (more) {
+    const z = Object.assign({ writes: [], deals: [{ id: "1", Deal_Name: "Gauge <1>", Stage: "Awaiting Unit", Account_Name: { name: "Zed" }, Pipeline: "InHouse Lab" }, { id: "2", Deal_Name: "Meter", Stage: "Active", Account_Name: { name: "Acme" }, Pipeline: "InHouse Lab" }, { id: "3", Deal_Name: "Field", Stage: "Active", Pipeline: "Jobs" }, { id: "4", Deal_Name: "Q", Stage: "Quote Sent.", Pipeline: "InHouse Lab" }] }, more);
+    z.call = async function (method, where, data) { if (method !== "GET") { z.writes.push(data); return [{ code: "SUCCESS", details: { id: "901" } }]; }
+      return where.indexOf("search") > 0 ? z.deals : z.deals.filter(function (d) { return where.indexOf("v8/Deals/" + d.id + "?") === 0; }); };
+    return z;
+  };
+  await test("shop job: the list, and one quiet meeting for him alone", async function () {
+    const z = inHouse(); const jobs = await t.shopJobs(z.call); assert.deepStrictEqual(jobs.map(function (j) { return j.id; }), ["3", "2", "1"]); // no customer first, a unit that is not here last
+    const h = t.shopListHtml({ jobs: jobs, day: DAY, now: at(9), nonce: "n" }); assert(h.indexOf("Gauge &#60;1&#62;") > 0 && h.indexOf("Gauge <1>") < 0); assert(h.indexOf("Unit not here yet in Zoho (1)") > 0);
+    assert.deepStrictEqual(await t.addShopMeeting({ deal: "2", start: at(9), end: 0, owner: "77" }, z.call), { id: "901" });
+    const e = z.writes[0].data[0]; assert.deepStrictEqual(z.writes[0].trigger, []); assert.strictEqual(e.$send_notification, false); assert(!("Participants" in e) && !("Lat" in e) && !("Venue" in e));
+    assert.deepStrictEqual([e.Event_Title, e.Start_DateTime, e.End_DateTime, e.Meeting_Venue__s], ["Acme - Shop - Calibrations & Controls", "2026-12-28T09:00:00-06:00", "2026-12-28T10:00:00-06:00", "In-office"]);
+    assert(t.pickMeetings([Object.assign({}, e, { What_Id: { id: "2", name: "Meter" } })], at(0), at(24))[0].shop);
+    assert((await t.addShopMeeting({ deal: "3", start: at(9), owner: "77" }, z.call)).problem); assert((await t.addShopMeeting({ deal: "4", start: at(9), owner: "77" }, z.call)).problem); assert.strictEqual(z.writes.length, 1);
+  });
+  await test("shop job: review page", async function () {
+    const m = [Object.assign(jobAt("1", at(8), at(9)), { shop: true })];
+    const go = function (list, z, h) { return t.shopPlan({ meetings: m, shop: t.shopTime(list, [], DAY, at(h || 20)) }, "1", DAY, "Brad White", z.call); };
+    const s1 = { id: "a", deal: "1", start: at(8), end: at(10) }, s2 = { id: "b", deal: "1", start: at(13), end: at(14) };
+    const z = fakeZoho([{ id: "x", Technician: "Brad White", Start: t.zohoTime(at(13)), Stop: t.zohoTime(at(14)) }]); const p = await go([s1, s2, { id: "c", deal: "2", start: at(10), end: at(11) }], z);
+    assert.deepStrictEqual(brief(p.lines), ["08:00|10:00|false|Calibration in the shop", "13:00|14:00|false|Calibration in the shop"]); assert.deepStrictEqual(p.lines.map(function (l) { return l.on; }), [true, false]);
+    assert(p.unplanned); assert.strictEqual(p.before, 3600000); assert.strictEqual(z.writes.length, 0);
+    assert.deepStrictEqual(brief((await go([s1], fakeZoho([], { type: "T - shoot" }))).lines), ["08:00|10:00|true|Shop labor"]);
+    assert(/tap Done/.test((await go([Object.assign({}, s1, { end: 0 })], z)).problem)); assert(/never stopped/.test((await go([Object.assign({}, s1, { end: 0 })], z, 34)).problem)); assert((await go([], z)).problem);
+    const h = t.sendHtml(Object.assign(p, { day: DAY, nonce: "n", planned: 45 * 60000 })); assert(h.indexOf("Planned for the whole job: 45 min") > 0); assert(h.indexOf("id=note") < 0);
+  });
   await test("sending refuses other websites and bad lines", async function () {
     const body = JSON.stringify({ action: "zoho_send", day: DAY, deal: "1", lines: [] });
     assert.strictEqual((await call("POST", { body: body })).statusCode, 403);
