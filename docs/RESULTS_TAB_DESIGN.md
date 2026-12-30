@@ -125,9 +125,26 @@ Built in `src/results-setup.js`; reads the deal download only, writes nothing to
 - **Confirm before readings:** the accuracy % or basis read from `Model_AI_Specs` (**From asset spec — confirm**), and a division taken from `Instrument_Resolution_Increment_Amount` (**From asset record — confirm**, see Specs from the asset). Unit and points from structured asset fields need no tap.
 - **Manufacturer from the last Certificate** only when that Certificate also used Manufacturer (or none); a last Certificate on customer or MPCA tolerances never supplies the manufacturer figure — the asset spec does.
 - **Output points with no previous Certificate:** when `PV_Zero` and `PV_Span` are set, three output points (zero, midpoint, span) paired with the three input points by `Description`.
-- **Start As Found** opens a placeholder (`Readings come in the next update`).
+- **Start As Found** opens screen 4 (v437; it was a placeholder).
+- **Basis** reads **of reading** / **of span** on screen (v437, Brad 2026-12-12). Stored and written values stay `Reading` / `Span`.
 - **In progress first (v416, Brad 2026-12-11):** To do lists rows with a draft first, most recently saved first; the rest keep their order.
 - **Resume on app start (v416, Brad 2026-12-11):** if a draft was left open on an asset, CapStone opens the Results tab on it (same screen) once the Capture and Asset draft prompts are done; a restored Capture or Asset draft, a tab already opened, or another selected deal wins. After **Back to list** nothing reopens. `__active` keeps the deal's name so this works when the deal is not in the cached deal list.
+
+### Screen 4 as built (v437, 2026-12-29)
+
+`src/results-readings.js`: the As Found pass, the Photo check and the output readings at the same point. Saves to the phone only; nothing in it writes to Zoho or WorkDrive.
+
+- **Points:** every input and output row gets a point id (`pid`) that never changes, so a repeated or renamed `Description` never mixes up readings or photos. An output pairs with the input of the same name (`Zero` = `0`, `10.0` = `10`). When both sections have the same number of rows, leftovers pair by position, because techs name the two a little differently (12.09 and 12.066, `6 f/s` and `mA`). Different counts are never forced together: an ultrasonic with one input and a 4 mA and a 20 mA output shows three points. Empty rows are not points.
+- **Applied** is `setup.inputs[].value`, the same number Setup shows.
+- **Preview:** the rule in Tolerance and status. No % means no verdict, as in Zoho. Never stored, so any setup change re-checks every point.
+- **Division reminder:** `Division is normally 0 with a % tolerance` with **Set Division to 0**. Not for `Scale / Balance`, and not when the Division came from a calibration requirement's required resolution. Never automatic, never blocks.
+- **Last visit** matches by `Description`, in order when a name repeats. Drift is for the input reading only.
+- **Photo check:** the photo goes to the phone, then the draft saves, then the AI reads it. Nothing is in the point until **Use**. A box left blank keeps what the point already has. No signal, no API key or an unreadable photo: the photo is kept and the tech types the values.
+- **Photo ids** in the `photos` store: `res:<deal>:<asset>:<point>:asfound`, one per point per pass, so a retake replaces it. A photo not used yet waits in `res:<deal>:<asset>:pending`, one slot per asset. `fpIdbDeletePhotos()` ignores `res:` ids unless called with `{results:true}`, which only discarding a draft does. Removing a point keeps the bytes until then.
+- **Adjust photo** uses the shared editor (source `results`).
+- **Draft format 2:** `readings`, `activePoint`, `photoCheck`, and `pid` / `occ` on the rows. A format 1 draft opens with every value kept.
+- **+/−** beside each number box changes the sign, because some phone number pads have no minus key.
+- **As Found done** opens a placeholder with the count of points read. The adjustment and As Left come next.
 
 ### Standard required to submit (decided 2026-12-04)
 
@@ -315,7 +332,7 @@ Zoho fields (added by Brad). Until they exist, the download simply gets none and
 ## Tolerance and status
 
 - **Preview only.** CapStone shows in/out of tolerance at the instrument, but the saved verdict is Zoho's (`Formula_3`, `As_Left_In_Tol`). After save, CapStone re-reads the record and shows Zoho's values on the Finish screen. If the preview and Zoho disagree on any row, say so.
-- Preview formula until the Zoho expressions are confirmed (Open items): tolerance = `|Value| × Accuracy1 ÷ 100`, in tolerance when `|reading − Value| ≤ tolerance`. This matches sampled record CERT1709 on non-zero points.
+- **Preview formula = Zoho's (Brad, 2026-12-11):** tolerance = the larger of `|Value| × Accuracy1 ÷ 100` and `Division` (empty = 0); in tolerance when `Value − tolerance ≤ reading ≤ Value + tolerance`, limits included. Compared with all 763 rows Zoho had graded on certificates made since 2026-09-10: none different (2026-12-29). A row with no % has no verdict in Zoho.
 - **As Left Status** default, from Input rows: any As Left out of tolerance → `Fail`; else any row where As Left differs from As Found → `ADJUSTED WITHIN NOMINAL TOLERANCE`; else `Pass`. The screen shows the display labels. The tech can override; an override that contradicts the rows asks for confirmation.
 - **Submit is blocked** while any started row is missing As Found or As Left, while no row exists in either section, or while no standard is chosen (`Gas Monitor/Sensor`: a Test Gas Lot Number counts instead). See Standard required to submit.
 
@@ -759,8 +776,8 @@ If adopted later, the LS Drawdown Deal-field layout step and the multi-pump deci
     - A second Brad White user (`3631313000042126001`, sales@) is disabled; matching active users only skips it.
     - Dan Torchia, Troy Staaf and Warren Hanson are disabled in Zoho and have no results since 2025-01-01. `Spare` has no user. With no active match, Setup asks the tech to pick an active Zoho user.
     - Garrett White — decided (Brad, 2026-12-04): not added to the `Users` picklist. Garrett does corrections, not calibrations; on a correction the Technician stays as it was, or he picks who it should have been. (12 Certificates and 1 Result 1 since 2025-01-01 list Garrett as Technician; not reviewed.)
-5. **Tolerance formulas.** The API does not return the expressions for `Min`, `Max`, `Formula_3`, `As_Left_In_Tol`. Copy them from Zoho setup so the preview matches exactly, including how `Division` is used.
-6. **Zero points and Division.** Brad: a zero point gets whatever tolerance or division is entered on the certificate. Percent of span covers the tolerance part. Still to confirm: how the Zoho formula uses `Division` (sampled record has 0).
+5. **Tolerance formulas — answered 2026-12-11.** See Tolerance and status. The API does not return the expressions for `Min`, `Max`, `Formula_3`, `As_Left_In_Tol`. Copy them from Zoho setup so the preview matches exactly, including how `Division` is used.
+6. **Zero points and Division — answered 2026-12-11.** Zoho uses the larger of the % amount and `Division`, so a zero point gets the Division. Brad: a zero point gets whatever tolerance or division is entered on the certificate. Percent of span covers the tolerance part. Still to confirm: how the Zoho formula uses `Division` (sampled record has 0).
 7. **Standards — answered 2026-12-04.** Submit needs at least 1 standard; for `Gas Monitor/Sensor` a Test Gas Lot Number counts instead. See Standard required to submit.
 ---
 

@@ -8,7 +8,10 @@
 // Drafts live in IndexedDB (store results_drafts), never localStorage: a draft
 // can be the only copy of a tech's work, and localStorage belongs to History.
 
-var RESULTS_DRAFT_VERSION=1;
+// 2 (v437): points have ids, and the draft carries As Found readings and photo ids.
+var RESULTS_DRAFT_VERSION=2;
+// Shown in words; stored and written to Zoho as Reading / Span.
+var RESULTS_BASIS_CHOICES=[{actual:"Reading",display:"of reading"},{actual:"Span",display:"of span"}];
 var RESULTS_TYPES=[{key:"certificate",label:"Certificate"},{key:"result1",label:"Result 1"},{key:"ls_drawdown",label:"LS Drawdown"}];
 var RESULTS_GAS_TYPE="Gas Monitor/Sensor";
 var RESULTS_TOL_MANUFACTURER="Manufacturer";
@@ -332,7 +335,7 @@ function resultsStartBlockers(s){
   var t=s.tolerance||{};
   if(s.toleranceStandard===RESULTS_TOL_CUSTOMER){
     if(t.pct===null||t.pct===undefined)why.push("Enter the customer's tolerance %");
-    if(!t.basis)why.push("Pick the customer tolerance basis (Span / Reading)");
+    if(!t.basis)why.push("Pick the customer tolerance basis (of reading / of span)");
     if(!String(t.source||"").trim())why.push("Enter who gave the customer tolerance");
   }
   if(s.toleranceStandard===RESULTS_TOL_MPCA&&(t.pct===null||t.pct===undefined))why.push("Enter the MPCA tolerance %");
@@ -455,7 +458,7 @@ function saveResultsDraftNow(opts){
   if(!rec)return Promise.resolve({ok:false,error:"no draft"});
   rec.updated=new Date().toISOString();
   A.resultsDraft.updated=rec.updated;
-  var records=[rec,{key:RESULTS_ACTIVE_KEY,dealId:rec.dealId,assetId:rec.assetId,screen:rec.screen,at:rec.updated,deal:resultsDealSummary(rec.dealId)}];
+  var records=[rec,{key:RESULTS_ACTIVE_KEY,dealId:rec.dealId,assetId:rec.assetId,screen:rec.screen,point:rec.activePoint||null,at:rec.updated,deal:resultsDealSummary(rec.dealId)}];
   if(opts.picks)records.push({key:RESULTS_PICKS_KEY,picks:opts.picks});
   A._resultsSaveChain=(A._resultsSaveChain||Promise.resolve()).then(function(){
     return fpIdbDraftPutMany(records);
@@ -602,6 +605,7 @@ async function resultsOpenAsset(assetId,scan,opts){
     var now=new Date().toISOString();
     d={dealId:dealId,assetId:assetId,amd:resultsAmdFor(assetId),screen:"type",resultType:resultsPreselectType((A.resultsLast||{})[assetId]),scan:null,setup:null,created:now,updated:now};
   }
+  if(typeof resultsUpgradeDraft==="function")resultsUpgradeDraft(d);
   // A fresh scan shows screen 2 (its serial check); otherwise reopen where the tech left off.
   if(scan){d.scan=scan;d.screen="type";}
   d.screen=d.screen||"type";
@@ -684,11 +688,12 @@ function resultsBackToList(){
 }
 function resultsDiscardDraft(){
   var d=A.resultsDraft;if(!d)return;
-  if(!confirm("Discard the draft for "+(resultsAmdFor(d.assetId)||"this asset")+"? Everything entered for it on this phone is deleted."))return;
+  if(!confirm("Discard the draft for "+(resultsAmdFor(d.assetId)||"this asset")+"? Everything entered for it on this phone is deleted, with its reading photos."))return;
   var key=resultsDraftKey(d.dealId,d.assetId),assetId=d.assetId;
   var dealId=d.dealId;
   return (A._resultsSaveChain||Promise.resolve()).then(function(){return fpIdbDraftDeleteMany([key,RESULTS_ACTIVE_KEY]);}).then(function(r){
     if(!r.ok){showToast("Could not discard the draft: "+r.error,6000);return;}
+    if(typeof resultsDeleteDraftPhotos==="function")resultsDeleteDraftPhotos(dealId,assetId);
     A.resultsDraft=null;
     resultsUi().mode="list";
     if(typeof closeResultsPlaceholder==="function")closeResultsPlaceholder();
@@ -718,7 +723,7 @@ function resultsGoScreen(screen){
   var d=A.resultsDraft;if(!d)return;
   d.screen=screen;resultsUi().mode=screen;
   resultsRender();
-  resultsDraftChanged();
+  return resultsDraftChanged();
 }
 
 // ======================= Setup edits (screen 3) =======================
@@ -824,7 +829,7 @@ function resultsRemoveStandard(idx){var s=resultsSetup();if(!s)return;s.standard
 function resultsStartAsFound(){
   var s=resultsSetup();if(!s)return;
   if(resultsStartBlockers(s).length){resultsRefreshDerived();return;}
-  resultsGoScreen("start_placeholder");
+  resultsOpenReadings();
 }
 function resultsSaveNowClicked(){
   return saveResultsDraftNow().then(function(r){if(r&&r.ok)showToast("Saved on this phone",2000);});
@@ -866,9 +871,10 @@ function resultsRender(){
   else if(mode==="type")h+=resultsHtmlType(d);
   else if(mode==="type_placeholder")h+=resultsHtmlMessage(esc(resultsTitleFor(d.assetId)),(d.resultType==="ls_drawdown"?"LS Drawdown entry comes in a later update":"Result 1 entry comes in a later update"),resultsBtn("bg bfull","Back to result type","resultsGoScreen('type')")+resultsBtn("bw bfull","Back to list","resultsBackToList()"));
   else if(mode==="setup")h+=resultsHtmlSetup(d);
-  else if(mode==="start_placeholder")h+=resultsHtmlMessage(esc(resultsTitleFor(d.assetId)),"Readings come in the next update",resultsStatusLineHtml()+resultsBtn("bg bfull","Back to setup","resultsGoScreen('setup')")+resultsBtn("bw bfull","Back to list","resultsBackToList()"));
+  else if(typeof resultsReadingsHtml==="function")h+=resultsReadingsHtml(mode,d); // screens 4 and 5, src/results-readings.js
   h+="</div>";
   resultsShowFlow(h);
+  if(typeof resultsReadingsAfterRender==="function")resultsReadingsAfterRender();
 }
 function resultsHtmlMessage(title,body,buttons){
   return "<div class='card'><div class='results-h'>"+title+"</div><div class='results-p'>"+body+"</div><div class='results-actions'>"+buttons+"</div></div>";
@@ -959,7 +965,7 @@ function resultsHtmlSetup(d){
   if(isMpca)h+="<div class='results-p'>MPCA tolerance — never taken from the asset spec."+(t.pctFrom==="last"?" Copied from the last certificate, which also used MPCA.":"")+"</div>";
   h+="<label class='lbl' for='results-tol-pct'>"+(isCust?"Customer tolerance %":isMpca?"MPCA tolerance %":"Accuracy % (Accuracy1)")+"</label>";
   h+="<input id='results-tol-pct' type='text' inputmode='decimal' class='results-input' value='"+resultsQ(t.pct===null?"":resultsFmtNum(t.pct))+"' oninput='resultsEditTolerancePct(this.value)'/>";
-  h+="<label class='lbl' for='results-tol-basis'>Basis</label>"+resultsSelectHtml("results-tol-basis",[{actual:"Span",display:"Span"},{actual:"Reading",display:"Reading"}],t.basis,"resultsEditToleranceBasis(this.value)","Choose basis");
+  h+="<label class='lbl' for='results-tol-basis'>Basis</label>"+resultsSelectHtml("results-tol-basis",RESULTS_BASIS_CHOICES,t.basis,"resultsEditToleranceBasis(this.value)","Choose basis");
   h+="<div class='results-fromline'>"+resultsFromTag(t.pctFrom==="spec"||t.basisFrom==="spec"?"spec":t.pctFrom,t.confirmed,"resultsConfirmTolerance()")+"</div>";
   h+="<div id='results-mm-accuracy' class='results-mm'>"+esc(mm.accuracy||"")+"</div>";
   var reqMm=resultsReqMismatch(s);
@@ -1026,6 +1032,7 @@ function resultsRefreshDerived(){
   var why=resultsStartBlockers(s),b=el("results-start-btn"),w=el("results-start-why");
   if(b)b.disabled=!!why.length;
   if(w)w.innerHTML=resultsWhyHtml(why);
+  if(typeof resultsReadingsRefresh==="function")resultsReadingsRefresh();
 }
 function resultsStdRowHtml(r,picked){
   var s=r.std,past=resultsStandardPastDue(s),ui=resultsUi();
