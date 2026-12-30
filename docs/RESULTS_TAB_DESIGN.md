@@ -553,6 +553,18 @@ After he leaves a job, he taps **Review and send to Zoho**, fixes any line, and 
 
 Checked on finished invoices 2026-12-29: hourly jobs with no quote bill the Time / Parts hours at the rate, but the line's own Description was replaced by the product's. Quoted jobs and a per-meter calibration followed the quote, and the hours weren't on the invoice at all. So for the Description to reach a calibration invoice, the invoice automation probably has to change. Brad: later. Every invoice is a draft that is approved by hand.
 
+### Shop jobs (Brad, 2026-12-29; built on the time log page, moves into CapStone with the rest)
+
+Replaces the Start / Done button on the deal, which was written but never installed. The phone can't tell what is on the bench, so he taps.
+
+- **Dollar amounts are for Brad and Garrett only** (Brad, 2026-12-29). Everyone else sees "Regular rate" or "No charge", and no amount reaches their page, scripts included. The same rule holds in CapStone.
+- **Shop job** lists the `InHouse Lab` deals at `Active`, `Received`, `Waiting for Parts`, `Backlog`, `Needs Followup` or `Awaiting Unit` (that one hidden until picked), with a stage filter. **First in, first out** (Brad): sorted by when the deal first reached `Received` in `Stage_History`, oldest first, then the ones that never did (recurring deals start at `Active`) by `Created_Time`. Tapping one starts it and stops the one before. **Pause** and **Done** stop it; Done opens the review page.
+- If he has no meeting for that deal that day, one is added to his calendar: `<customer> - Shop - Calibrations & Controls`, `In-office`, one hour, no map location, no participants, `$send_notification` false, `trigger` empty. **Send to Zoho** sets it to the real times.
+- **The phone corrects forgotten taps.** Leaving the shop for 10 minutes or more is left out, and if he never comes back the time stops there. A phone that is only quiet changes nothing. What was left out always shows.
+- Two people on one job each have their own time.
+- Lines and prices follow Send to Zoho: calibrations at $0. The review page shows the deal's `Duration` as planned, beside what is already in Time / Parts.
+- In CapStone, **Start Certificate** can start the shop job by itself.
+
 ### Cert review time (Brad, 2026-12-27)
 
 Time spent fixing a certificate or updating its data after it was submitted is added to the deal's Time / Parts, with the Description **`Cert review`**.
