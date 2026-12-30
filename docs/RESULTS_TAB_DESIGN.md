@@ -565,6 +565,18 @@ Replaces the Start / Done button on the deal, which was written but never instal
 - Lines and prices follow Send to Zoho: calibrations at $0. The review page shows the deal's `Duration` as planned, beside what is already in Time / Parts.
 - In CapStone, **Start Certificate** can start the shop job by itself.
 
+### After-hours and last-minute jobs (Brad, 2026-12-29; built on the time log page, moves into CapStone with the rest)
+
+Field, shop and after-hours jobs are one process: job (deal), meeting, assets, time, parts, review and send. Only finding the job differs. Assets, readings and parts are built in Results, never in the time log.
+
+- **Find the customer** by name or city (`Accounts` word search), then tap an open job or **Start new job**.
+- **I'm there now** saves the browser's location as a location of the day, so time starts at once, and puts the meeting at that spot. **I'm on my way** puts it at the account's `Latitude_Longitude`. After that it is a field job: the phone sees him arrive and leave.
+- **A tech may make the deal; Garrett approves it** (Brad). New deals: `Jobs` layout and pipeline, `Active`, owner Garrett, `Deal_Invoice_Status` `TBD`, `Description` starting with `NEEDS APPROVAL.`, type T - shoot, Proj - Replace or Calibrations. Garrett gets a high-priority task due the next day; he approves by changing Invoice Status from TBD and completing it. Time can be sent before that.
+- The deal is created with Zoho's automations on, because one of them adds the job number to the name. They were checked on 5018, 5115 and 5128: none writes to the customer. The meeting is created with them off, as for unplanned jobs.
+- The same name for the same customer within 12 hours reuses the deal, so a second tap or a dropped connection doesn't make two.
+- **Customer not in Zoho:** his time is kept at that spot under the name he types, and Garrett gets a task with the location to set up the customer, deal and meeting. When the meeting is at that spot, the time matches it.
+- Not handled: a job that runs past midnight. Each day stands alone, so the part after midnight has to be added by hand.
+
 ### Cert review time (Brad, 2026-12-27)
 
 Time spent fixing a certificate or updating its data after it was submitted is added to the deal's Time / Parts, with the Description **`Cert review`**.
