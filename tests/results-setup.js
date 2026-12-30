@@ -98,7 +98,7 @@ function seedDeal(){
     {id:"r3",Assets:{id:"a3",name:"AMD2001 Gas Monitor"}}
   ];
   A.resultsEquipment={
-    a1:{id:"a1",Name:"AMD3126 Discharge Pressure",CAC_Asset_ID:"AMD3126",Serial_Number:"SN-884",Engineering_Units:"in H2O",Empty_Distance:0,Span_Distance:40,Instrument_Resolution_Increment_Amount:3,Model_AI_Specs:"GENERAL\nACCURACY: ±0.075% OF SPAN\nSPAN/URL: 40"},
+    a1:{id:"a1",Name:"AMD3126 Discharge Pressure",CAC_Asset_ID:"AMD3126",Serial_Number:"SN-884",Engineering_Units:"in H2O",Empty_Distance:0,Span_Distance:40,Instrument_Resolution_Increment_Amount:0.1,Model_AI_Specs:"GENERAL\nACCURACY: ±0.075% OF SPAN\nSPAN/URL: 40"},
     a2:{id:"a2",Name:"AMD1688 Influent Flow",CAC_Asset_ID:"AMD1688",Serial_Number:"F1",Engineering_Units:"MGD",Empty_Distance:0,Span_Distance:10,PV_Zero:4,PV_Span:20,Model_AI_Specs:"ACCURACY: ±0.5% OF READING (rate)"},
     a3:{id:"a3",Name:"AMD2001 Gas Monitor",CAC_Asset_ID:"AMD2001",Serial_Number:"",Model_AI_Specs:"ACCURACY: ±5% OF FULL SCALE"}
   };
@@ -240,7 +240,7 @@ async function run(){
   var a1cert=resultsBuildSetup(ctxA1);
   check("a copied setup needs the spec's basis confirmed too",a1cert.tolerance.basisFrom==="spec"&&!a1cert.tolerance.confirmed);
   var mm=resultsSetupMismatches(a1cert,ctxA1.specs);
-  check("a copied setup that differs from the asset spec shows the mismatch (division)",/division is 3/.test(mm.division||""),JSON.stringify(mm));
+  check("a copied setup that differs from the asset spec shows the mismatch (division)",/division is 0\.1/.test(mm.division||""),JSON.stringify(mm));
   check("matching unit, span and accuracy show no mismatch",!mm.unit&&!mm.span&&!mm.accuracy,JSON.stringify(mm));
   a1cert.tolerance.pct=0.5;a1cert.unit.value="psi";a1cert.inputs[2].value=50;
   mm=resultsSetupMismatches(a1cert,ctxA1.specs);
@@ -381,6 +381,16 @@ async function run(){
   check("after saving, the setup shows it as the asset's requirement",A.resultsDraft.setup.requirement&&A.resultsDraft.setup.requirement.from==="asset"&&resultsAssetReqFields(A.resultsDraft.setup)===null);
 
   // ==== Nothing here writes to Zoho; drafts never touch localStorage ====
+  // A digit count on the asset record is not a Division (v439).
+  function dv(v){var x=resultsBuildSetup({equipment:{Instrument_Resolution_Increment_Amount:v,Engineering_Units:"pH"},picklists:{}});return x.division.value;}
+  check("whole numbers from the asset record aren't filled in",dv(3)===null&&dv(4)===null&&dv(1)===null);
+  check("real divisions still are, with a confirm",dv(0.1)===0.1&&dv(0.001)===0.001&&dv(0)===0&&dv(2.5)===2.5);
+  var lastC={division:{value:0},unit:{value:"GPM"},source:"last_certificate",tolerance:{}};
+  check("a digit count isn't flagged against the last certificate",!resultsSetupMismatches(lastC,resultsAssetSpecs({Instrument_Resolution_Increment_Amount:4})).division);
+  var hint=resultsDivisionHintHtml({division:{value:null}},resultsAssetSpecs({Instrument_Resolution_Increment_Amount:3}));
+  check("it is shown with a way to use it",hint.indexOf("Not a percentage")>=0&&hint.indexOf("The asset record says 3")>=0&&hint.indexOf(">Use 3<")>=0);
+  check("the note goes once a Division is entered",resultsDivisionHintHtml({division:{value:0}},{divisionAsk:3}).indexOf("asset record")<0);
+  check("the box shows the unit",resultsDivisionLabelHtml({unit:{value:"pH"}}).indexOf("(pH)")>=0);
   check("no proxy calls in results-setup.js",!/zohoProxyFetch|fetchWithTimeout|\bfetch\(/.test(setupSrc));
   check("no POST/PUT/PATCH/DELETE in results-setup.js",!/["'](POST|PUT|PATCH|DELETE)["']/.test(setupSrc));
   check("drafts never use localStorage",!/localStorage\s*\./.test(setupSrc));

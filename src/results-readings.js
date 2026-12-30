@@ -167,6 +167,9 @@ function resultsUpgradeDraft(d){
   if(!d)return d;
   d.readings=d.readings||{};
   if(d.setup)resultsEnsurePoints(d.setup);
+  // Filled from the asset record before v439 and never confirmed: a digit count.
+  var dv=d.setup&&d.setup.division;
+  if(dv&&dv.from==="asset"&&!dv.confirmed&&resultsDivisionLooksLikeDigits(dv.value))d.setup.division={value:null,from:"",confirmed:true};
   if(d.screen==="start_placeholder")d.screen="readings";
   if(RESULTS_READ_MODES[d.screen]&&!d.setup)d.screen="type";
   if(d.screen==="photo_check"&&!d.photoCheck)d.screen="readings";
@@ -435,7 +438,7 @@ function resultsHtmlReadings(d){
     var t=s.tolerance||{};
     h+="<label class='lbl' for='results-tol-pct'>Accuracy %</label><input id='results-tol-pct' type='text' inputmode='decimal' class='results-input' value='"+resultsQ(resultsFmtNum(t.pct))+"' oninput='resultsEditTolerancePct(this.value)'/>";
     h+="<label class='lbl' for='results-tol-basis'>Basis</label>"+resultsSelectHtml("results-tol-basis",RESULTS_BASIS_CHOICES,t.basis,"resultsEditToleranceBasis(this.value)","Choose basis");
-    h+="<label class='lbl' for='results-div'>Division</label><input id='results-div' type='text' inputmode='decimal' class='results-input' value='"+resultsQ(resultsFmtNum(s.division&&s.division.value))+"' oninput='resultsEditDivision(this.value)'/>";
+    h+=resultsDivisionLabelHtml(s)+"<input id='results-div' type='text' inputmode='decimal' class='results-input' value='"+resultsQ(resultsFmtNum(s.division&&s.division.value))+"' oninput='resultsEditDivision(this.value)'/><div id='results-div-hint'>"+resultsDivisionHintHtml(s,resultsCtxFor(d.assetId).specs)+"</div>";
     h+="<label class='lbl' for='results-unit'>Unit</label><input id='results-unit' type='text' class='results-input' value='"+resultsQ(s.unit&&s.unit.value)+"' oninput='resultsEditUnit(this.value)'/>";
     h+="<div class='results-dim'>These are the same values as on Setup and apply to every point.</div>";
   }

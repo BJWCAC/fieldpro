@@ -123,8 +123,14 @@ function resultsParseSpecAccuracy(text){
   else if(/OF\s+SPAN|FULL\s*SCALE|\bF\.?S\.?\b|OF\s+RANGE|\bURL\b/i.test(line))basis="Span";
   return{pct:pct,basis:basis,line:line.trim()};
 }
+// The asset's Division field often holds a count of digits (3 on a pH meter, 4 on
+// a flow meter) instead of a division like 0.1. A whole number of 1 or more is
+// never filled in: as a Division it would pass readings that are far out. The
+// tech sees it and can tap to use it, since some scales do read in whole units.
+function resultsDivisionLooksLikeDigits(v){return v!==null&&v>=1&&v%1===0;}
 function resultsAssetSpecs(eq){
   eq=eq||{};
+  var div=resultsParseNum(eq.Instrument_Resolution_Increment_Amount),digits=resultsDivisionLooksLikeDigits(div);
   return{
     unit:String(eq.Engineering_Units||"").trim(),
     zero:resultsParseNum(eq.Empty_Distance),
@@ -132,7 +138,8 @@ function resultsAssetSpecs(eq){
     outZero:resultsParseNum(eq.PV_Zero),
     outSpan:resultsParseNum(eq.PV_Span),
     accuracy:resultsParseSpecAccuracy(eq.Model_AI_Specs),
-    division:resultsParseNum(eq.Instrument_Resolution_Increment_Amount),
+    division:digits?null:div,
+    divisionAsk:digits?div:null,
     frequency:String(eq.Frequency||"")
   };
 }
@@ -788,7 +795,22 @@ function resultsEditToleranceBasis(v){
   resultsRefreshNotesLine();resultsRender();resultsDraftChanged();
 }
 function resultsEditToleranceSource(v){var s=resultsSetup();if(!s)return;s.tolerance.source=v;resultsRefreshNotesLine();resultsRefreshDerived();resultsDraftChanged();}
-function resultsEditDivision(v){var s=resultsSetup();if(!s)return;s.division={value:resultsParseNum(v),from:"tech",confirmed:true};resultsRefreshDerived();resultsDraftChanged();}
+function resultsUseAssetDivision(){
+  var s=resultsSetup();if(!s)return;
+  s.division={value:resultsCtxFor(A.resultsDraft.assetId).specs.divisionAsk,from:"tech",confirmed:true};
+  resultsRender();resultsDraftChanged();
+}
+// "Division (inH2O)" and what it is, on Setup and on the readings screen.
+function resultsDivisionLabelHtml(s){
+  return "<label class='lbl' for='results-div'>Division <span class='results-u' id='results-div-unit'>"+esc(s.unit&&s.unit.value?"("+s.unit.value+")":"")+"</span></label>";
+}
+function resultsDivisionHintHtml(s,specs){
+  var h="<div class='results-dim'>A number in the instrument's unit, such as 0.1. Not a percentage.</div>",ask=specs&&specs.divisionAsk;
+  if(resultsIsBlankNum(s.division&&s.division.value)&&!resultsIsBlankNum(ask))h+="<div class='results-dim'>The asset record says "+resultsFmtNum(ask)+". That looks like a count of digits, so it isn't filled in.</div>"+resultsBtn("bw bsm","Use "+resultsFmtNum(ask),"resultsUseAssetDivision()");
+  return h;
+}
+function resultsIsBlankNum(v){return v===null||v===undefined;}
+function resultsEditDivision(v){var s=resultsSetup();if(!s)return;s.division={value:/%/.test(v)?null:resultsParseNum(v),from:"tech",confirmed:true};resultsRefreshDerived();resultsDraftChanged();}
 function resultsEditUnit(v){var s=resultsSetup();if(!s)return;s.unit={value:String(v||""),from:"tech"};resultsRefreshDerived();resultsDraftChanged();}
 function resultsEditPoint(kind,idx,v){
   var s=resultsSetup();if(!s)return;
@@ -970,7 +992,8 @@ function resultsHtmlSetup(d){
   h+="<div id='results-mm-accuracy' class='results-mm'>"+esc(mm.accuracy||"")+"</div>";
   var reqMm=resultsReqMismatch(s);
   if(reqMm)h+="<div class='results-mm'>"+esc(reqMm)+"</div>";
-  h+="<label class='lbl' for='results-div'>Division</label><input id='results-div' type='text' inputmode='decimal' class='results-input' value='"+resultsQ(s.division&&s.division.value!==null?resultsFmtNum(s.division.value):"")+"' oninput='resultsEditDivision(this.value)'/>";
+  h+=resultsDivisionLabelHtml(s)+"<input id='results-div' type='text' inputmode='decimal' class='results-input' value='"+resultsQ(s.division&&s.division.value!==null?resultsFmtNum(s.division.value):"")+"' oninput='resultsEditDivision(this.value)'/>";
+  h+="<div id='results-div-hint'>"+resultsDivisionHintHtml(s,ctx.specs)+"</div>";
   h+="<div class='results-fromline'>"+resultsFromTag(s.division&&s.division.from,s.division&&s.division.confirmed,"resultsConfirmDivision()")+"</div>";
   h+="<div id='results-mm-division' class='results-mm'>"+esc(mm.division||"")+"</div>";
   if(isCust){
@@ -1027,6 +1050,8 @@ function resultsRefreshDerived(){
   var d=A.resultsDraft;if(!d||!d.setup)return;
   var s=d.setup,mm=resultsSetupMismatches(s,resultsCtxFor(d.assetId).specs);
   ["accuracy","unit","division","span"].forEach(function(k){var n=el("results-mm-"+k);if(n)n.textContent=mm[k]||"";});
+  var du=el("results-div-unit");if(du)du.textContent=s.unit&&s.unit.value?"("+s.unit.value+")":"";
+  var dh=el("results-div-hint");if(dh)dh.innerHTML=resultsDivisionHintHtml(s,resultsCtxFor(d.assetId).specs);
   var cmp=el("results-tol-compare");if(cmp)cmp.textContent=resultsToleranceCompareText(s);
   var rs=el("results-req-save");if(rs)rs.innerHTML=resultsReqSaveHtml(s);
   var why=resultsStartBlockers(s),b=el("results-start-btn"),w=el("results-start-why");
