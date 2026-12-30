@@ -129,6 +129,7 @@ Built in `src/results-setup.js`; reads the deal download only, writes nothing to
 - **Basis** reads **of reading** / **of span** on screen (v437, Brad 2026-12-12). Stored and written values stay `Reading` / `Span`.
 - **In progress first (v416, Brad 2026-12-11):** To do lists rows with a draft first, most recently saved first; the rest keep their order.
 - **Resume on app start (v416, Brad 2026-12-11):** if a draft was left open on an asset, CapStone opens the Results tab on it (same screen) once the Capture and Asset draft prompts are done; a restored Capture or Asset draft, a tab already opened, or another selected deal wins. After **Back to list** nothing reopens. `__active` keeps the deal's name so this works when the deal is not in the cached deal list.
+- **Division** is in the **Tolerance** card with the % and basis, not in Specs (v438, Brad 2026-12-29).
 
 ### Screen 4 as built (v437, 2026-12-29)
 

@@ -970,6 +970,9 @@ function resultsHtmlSetup(d){
   h+="<div id='results-mm-accuracy' class='results-mm'>"+esc(mm.accuracy||"")+"</div>";
   var reqMm=resultsReqMismatch(s);
   if(reqMm)h+="<div class='results-mm'>"+esc(reqMm)+"</div>";
+  h+="<label class='lbl' for='results-div'>Division</label><input id='results-div' type='text' inputmode='decimal' class='results-input' value='"+resultsQ(s.division&&s.division.value!==null?resultsFmtNum(s.division.value):"")+"' oninput='resultsEditDivision(this.value)'/>";
+  h+="<div class='results-fromline'>"+resultsFromTag(s.division&&s.division.from,s.division&&s.division.confirmed,"resultsConfirmDivision()")+"</div>";
+  h+="<div id='results-mm-division' class='results-mm'>"+esc(mm.division||"")+"</div>";
   if(isCust){
     h+="<label class='lbl' for='results-tol-src'>Who gave it (name or document)</label>";
     h+="<input id='results-tol-src' type='text' class='results-input' value='"+resultsQ(t.source)+"' oninput='resultsEditToleranceSource(this.value)'/>";
@@ -983,9 +986,6 @@ function resultsHtmlSetup(d){
   h+="<div class='card'><div class='results-h'>Specs</div>";
   h+="<label class='lbl' for='results-unit'>Unit</label><input id='results-unit' type='text' class='results-input' value='"+resultsQ(s.unit&&s.unit.value)+"' oninput='resultsEditUnit(this.value)'/>";
   h+="<div id='results-mm-unit' class='results-mm'>"+esc(mm.unit||"")+"</div>";
-  h+="<label class='lbl' for='results-div'>Division</label><input id='results-div' type='text' inputmode='decimal' class='results-input' value='"+resultsQ(s.division&&s.division.value!==null?resultsFmtNum(s.division.value):"")+"' oninput='resultsEditDivision(this.value)'/>";
-  h+="<div class='results-fromline'>"+resultsFromTag(s.division&&s.division.from,s.division&&s.division.confirmed,"resultsConfirmDivision()")+"</div>";
-  h+="<div id='results-mm-division' class='results-mm'>"+esc(mm.division||"")+"</div>";
   h+="<div class='results-sub'>Input points"+(s.unit&&s.unit.value?" ("+esc(s.unit.value)+")":"")+"</div>";
   if(!s.inputs.length)h+="<div class='results-dim'>No input points yet — the asset record has no zero and span. Points are added on the readings screen.</div>";
   s.inputs.forEach(function(p,i){h+="<div class='results-point'><span>"+esc(p.description||("Point "+(i+1)))+"</span><input type='text' inputmode='decimal' class='results-input' aria-label='Applied value "+resultsQ(p.description)+"' value='"+resultsQ(p.value===null?"":resultsFmtNum(p.value))+"' oninput=\"resultsEditPoint('in',"+i+",this.value)\"/></div>";});
