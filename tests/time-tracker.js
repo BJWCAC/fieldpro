@@ -391,7 +391,7 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert(await x.send(at(8) + SAT, plan, FAR)); assert(!(await x.send(at(21) + SAT, plan, FAR)));
     assert(await x.send(at(9) + SAT, plan, FAR, at(9) + SAT + 86400000));
   });
-  await test("I'm working now: on, off, and off by itself after 12 hours", async function () {
+  await test("Save my location after hours: on, off, and off by itself after 12 hours", async function () {
     const x = tracker(); const recent = [];
     const none = async function () { return []; };
     const go = function (action, ms) { return t.shiftAction(x.store, "brad", { action: action }, ms, recent); };
@@ -723,10 +723,10 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert(t.pickMeetings([Object.assign({}, e, { What_Id: { id: "2", name: "Meter" } })], at(0), at(24))[0].shop);
     assert((await t.addShopMeeting({ deal: "3", start: at(9), owner: "77" }, z.call)).problem); assert((await t.addShopMeeting({ deal: "4", start: at(9), owner: "77" }, z.call)).problem); assert.strictEqual(z.writes.length, 1);
   });
-  await test("the shop section comes before I'm working now", function () {
+  await test("the shop section comes before Save my location after hours", function () {
     [at(12), at(20)].forEach(function (now) {
       const h = t.pageHtml({ user: "brad", day: DAY, now: now, nonce: "n", points: [], meetings: [], contact: null, setup: "x", stops: [], waits: [], results: [], shop: [] });
-      const shop = h.indexOf("<h2>Shop</h2>"); assert(shop > 0 && shop < h.indexOf("I'm working now</button>")); assert.strictEqual(h.split("<h2>Shop</h2>").length, 2);
+      const shop = h.indexOf("<h2>Shop</h2>"); assert(shop > 0 && shop < h.indexOf("Save my location after hours</button>")); assert.strictEqual(h.split("<h2>Shop</h2>").length, 2);
     });
   });
   await test("shop job: trouble reading the received dates is said, and the list still works", async function () {

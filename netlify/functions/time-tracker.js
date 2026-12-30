@@ -20,7 +20,7 @@
 //
 // Privacy: a location is saved only for work time (see isTracked): Monday to
 // Friday between WORK_START and WORK_END, around a Zoho meeting on any day, or
-// after "I'm working now" was tapped. Otherwise only "the phone checked in at
+// after "Save my location after hours" was tapped. Otherwise only "the phone checked in at
 // 8:12 PM" is kept, with no location. Locations are deleted after KEEP_DAYS.
 
 const crypto = require("crypto");
@@ -34,7 +34,7 @@ const TZ = "America/Chicago";
 const WORK_START = 6;        // 6:00 AM
 const WORK_END = 19;         // 7:00 PM
 const MEETING_MARGIN_H = 2;  // tracking starts this long before a meeting and ends this long after
-const SHIFT_MAX_H = 12;      // "I'm working now" turns itself off
+const SHIFT_MAX_H = 12;      // "Save my location after hours" turns itself off
 const ALL_DAY_H = 16;        // a longer meeting is an all-day entry: work hours count, not the night
 const LEAVING_MIN = 30;      // keep saving this long after he was last on site, to catch him leaving
 const PLAN_MIN = 30;         // how often the day's meetings are read again
@@ -1754,12 +1754,12 @@ function pageHtml(o) {
   }
   h += shopHtml(o);
   if (o.day === today && o.shift) {
-    h += "<div class=\"box shift\"><b>Working since " + clock(o.shift.start) + "</b><p>Your location is being saved. It turns off by itself at " + clock(o.shift.limit) + ".</p>" +
-      "<button class=main data-shift=shift_stop>Done for the day</button></div>";
+    h += "<div class=\"box shift\"><b>Saving your location since " + clock(o.shift.start) + "</b><p>This doesn't start time on a job. It turns off by itself at " + clock(o.shift.limit) + ".</p>" +
+      "<button class=main data-shift=shift_stop>Stop saving my location</button></div>";
   } else if (o.day === today && !isWorkTime(o.now)) {
-    h += "<div class=box><button class=main data-shift=shift_start>I'm working now</button><p class=sub>For work that isn't on your Zoho calendar. Saves your location until you tap Done for the day.</p></div>";
+    h += "<div class=box><button class=main data-shift=shift_start>Save my location after hours</button><p class=sub>For evening or weekend work that isn't on your Zoho calendar. It saves where you were and when. It doesn't start time on a job.</p></div>";
   } else if (o.day === today) {
-    h += "<details class=box><summary>Working past 7 PM on something not on the calendar?</summary><button class=main data-shift=shift_start>I'm working now</button></details>";
+    h += "<details class=box><summary>Working past 7 PM on something not on the calendar?</summary><button class=main data-shift=shift_start>Save my location after hours</button><p class=sub>It saves where you were and when. It doesn't start time on a job.</p></details>";
   }
   const waiting = o.day === today && (o.waits || []).find(function (w) { return !w.end; });
   if (waiting) {
@@ -1799,7 +1799,7 @@ function pageHtml(o) {
   });
   h += "</table></details><details><summary>Phone setup</summary><p>Install OwnTracks first, then tap this on the phone that will be tracked.</p>" +
     "<p><a class=btn href=\"" + esc(o.setup) + "\">Set up OwnTracks</a></p></details>";
-  h += "<p class=sub>Nothing goes to Zoho until you tap Send to Zoho, add another job or start a shop job. No one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, around your Zoho job meetings on any day, and after you tap I'm working now. They are deleted after " + KEEP_DAYS + " days.</p>";
+  h += "<p class=sub>Nothing goes to Zoho until you tap Send to Zoho, add another job or start a shop job. No one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, around your Zoho job meetings on any day, and after you tap Save my location after hours. They are deleted after " + KEEP_DAYS + " days.</p>";
   return h + "<script src=\"/src/vendor/leaflet/leaflet.js\" nonce=\"" + o.nonce + "\"></script><script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg');" +
     "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.';alert('That did not save. Try again.');document.querySelectorAll('[data-remove]').forEach(function(b){b.textContent='Remove'})})}" +
