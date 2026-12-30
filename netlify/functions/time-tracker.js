@@ -1746,6 +1746,13 @@ function pageHtml(o) {
     h += "<div class=box>Phone last checked in " + esc(c) + " at " + clock(o.contact.at) + "." +
       (o.contact.saved ? "" : " That was outside work time, so its location was not saved.") + "</div>";
   }
+  const bench = o.day === today && (o.shop || []).find(function (x) { return x.running; });
+  if (bench) {
+    const m = o.meetings.find(function (x) { return x.dealId === bench.deal; });
+    h += "<div class=\"box shift\"><b>" + (bench.gone ? "Shop job, on hold since " + clock(bench.gone) : "On a shop job since " + clock(bench.start)) + "</b><p>" + esc(m ? m.title.split(" - ")[0] + ", " + m.deal : "") +
+      (bench.gone ? "<br>Your phone left the shop then." : "") + "</p><div class=two><button data-shop=shop_stop>Pause</button><button class=main data-shop=shop_stop data-then=\"" + esc(bench.deal) + "\">Done</button></div></div>";
+  }
+  h += shopHtml(o);
   if (o.day === today && o.shift) {
     h += "<div class=\"box shift\"><b>Working since " + clock(o.shift.start) + "</b><p>Your location is being saved. It turns off by itself at " + clock(o.shift.limit) + ".</p>" +
       "<button class=main data-shift=shift_stop>Done for the day</button></div>";
@@ -1759,12 +1766,6 @@ function pageHtml(o) {
     h += "<div class=\"box waiting\"><b>Waiting on the customer since " + clock(waiting.start) + "</b><p>" + WAIT_REASONS[waiting.reason] + "</p>" +
       "<button class=main data-waitstop=\"" + esc(waiting.id) + "\">Ready to work, stop waiting</button></div>";
   }
-  const bench = o.day === today && (o.shop || []).find(function (x) { return x.running; });
-  if (bench) {
-    const m = o.meetings.find(function (x) { return x.dealId === bench.deal; });
-    h += "<div class=\"box shift\"><b>" + (bench.gone ? "Shop job, on hold since " + clock(bench.gone) : "On a shop job since " + clock(bench.start)) + "</b><p>" + esc(m ? m.title.split(" - ")[0] + ", " + m.deal : "") +
-      (bench.gone ? "<br>Your phone left the shop then." : "") + "</p><div class=two><button data-shop=shop_stop>Pause</button><button class=main data-shop=shop_stop data-then=\"" + esc(bench.deal) + "\">Done</button></div></div>";
-  }
   if (o.zohoError) h += "<div class=\"box warn\">Couldn't read the Zoho meetings: " + esc(o.zohoError) + ". Refresh to try again.</div>";
   if (o.assetError) h += "<div class=\"box warn\">Couldn't read the assets on the deal, so remote sites are missing: " + esc(o.assetError) + ". Refresh to try again.</div>";
   h += "<div class=tabs><button id=tablist aria-pressed=true>List</button><button id=tabmap aria-pressed=false>Map</button></div><div id=mapview hidden>" +
@@ -1775,7 +1776,7 @@ function pageHtml(o) {
   const inShop = function (m) { return m.shop || (o.shop || []).some(function (x) { return x.deal === m.dealId; }); };
   const shown = o.results.filter(function (r) { return r.visits.length || r.site.meetings.some(function (m) { return !inShop(m); }); });
   shown.forEach(function (r) { h += siteHtml(r, o); });
-  h += shopHtml(o) + stopsHtml(o.stops || []);
+  h += stopsHtml(o.stops || []);
   o.meetings.filter(function (m) { return !inShop(m) && m.lat === null && !m.assets.length; }).forEach(function (m) {
     h += "<section><h2>" + esc(m.title.split(" - ")[0]) + "</h2><p class=sub>" + esc(m.deal) +
       "</p><p>This meeting has no map location in Zoho, so it can't be matched.</p></section>";
