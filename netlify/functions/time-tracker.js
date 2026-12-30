@@ -9,6 +9,7 @@
 //   Picking another job   one meeting on his own calendar for an unplanned job
 //   or a shop job         or a shop job, with no participants. Send to Zoho later
 //                         sets that meeting, and no other, to the real times.
+//   Start new job         one new deal, and a task for Garrett to approve it.
 //
 //   POST  (JSON from OwnTracks)   save one location
 //   GET                           the private page; with &send=<deal>, the review page for one job
@@ -891,6 +892,10 @@ async function shiftAction(store, user, msg, now, recent) {
   recent.push(line);
 }
 
+function rememberShift(recent) {
+  return "tt_shift=" + recent.slice(-6).join(".") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict";
+}
+
 function recentShifts(event) {
   const m = /(?:^|;\s*)tt_shift=([0-9_.]*)/.exec((event.headers && event.headers.cookie) || "");
   return m ? m[1].split(".").filter(Boolean) : [];
@@ -1054,10 +1059,10 @@ async function dealHead(id, call) {
 
 // The customer's open jobs that aren't on his calendar that day, newest first.
 async function openJobs(near, meetings, call) {
-  const account = (await dealHead(near, call)).Account_Name;
+  const account = (await dealHead(near, call)).Account_Name; // its id is for the New job link
   const deals = await call("GET", "v8/Accounts/" + account.id + "/Deals?fields=Deal_Name,Stage,Created_Time&per_page=200&sort_by=Created_Time&sort_order=desc");
   return {
-    customer: account.name || "",
+    customer: account.name || "", account: String(account.id),
     jobs: deals.filter(function (d) { return isOpen(d) && !meetings.some(function (m) { return m.dealId === String(d.id); }); })
       .map(function (d) { return { id: String(d.id), name: d.Deal_Name || "", stage: d.Stage || "" }; })
   };
@@ -1138,6 +1143,126 @@ async function addShopMeeting(o, call) {
     Owner: { id: o.owner }, What_Id: { id: o.deal }, $se_module: "Deals", Meeting_Venue__s: "In-office",
     Description: "Shop work, added from the time log.", $send_notification: false
   }, call);
+}
+
+// ---------- after-hours and last-minute jobs ----------
+
+const GARRETT = "3631313000003095001"; // approves the deals techs make (Brad, 2026-12-29)
+const JOBS_LAYOUT = "3631313000007898916";
+const APPROVE = "NEEDS APPROVAL. ";
+const NEW_TYPES = { "T - shoot": "Troubleshooting", "Proj - Replace": "Repair or replace", "Calibrations": "Calibration" };
+
+function accountSpot(a) {
+  return readCoordinates(a.Latitude_Longitude);
+}
+
+async function findCustomers(q, call) {
+  const word = String(q || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (word.length < 2) return [];
+  const rows = await call("GET", "v8/Accounts/search?per_page=30&fields=Account_Name,Billing_City,Billing_State&word=" + encodeURIComponent(word));
+  return rows.map(function (a) { return { id: String(a.id), name: a.Account_Name || "", city: [a.Billing_City, a.Billing_State].filter(Boolean).join(", ") }; })
+    .sort(function (a, b) { return a.name.localeCompare(b.name); });
+}
+
+async function readAccount(id, call) {
+  const a = (await call("GET", "v8/Accounts/" + id + "?fields=Account_Name,Latitude_Longitude"))[0];
+  if (!a) throw new Error("Zoho didn't return this customer");
+  return { id: String(id), name: a.Account_Name || "", spot: accountSpot(a) };
+}
+
+// A customer's open jobs and contacts.
+async function customerJobs(id, call) {
+  const read = await Promise.all([
+    readAccount(id, call),
+    call("GET", "v8/Accounts/" + id + "/Deals?fields=Deal_Name,Stage,Contact_Name,Created_Time&per_page=200&sort_by=Created_Time&sort_order=desc"),
+    call("GET", "v8/Accounts/" + id + "/Contacts?fields=Full_Name&per_page=100")
+  ]);
+  const recent = read[1].find(function (d) { return d.Contact_Name && d.Contact_Name.id; });
+  return Object.assign(read[0], {
+    jobs: read[1].filter(isOpen).map(function (d) { return { id: String(d.id), name: d.Deal_Name || "", stage: d.Stage || "" }; }),
+    contacts: read[2].map(function (c) { return { id: String(c.id), name: c.Full_Name || "" }; }).sort(function (a, b) { return a.name.localeCompare(b.name); }),
+    contact: recent ? String(recent.Contact_Name.id) : ""
+  });
+}
+
+async function addTask(o, call) {
+  const task = {
+    Subject: o.subject.slice(0, 250), Owner: { id: GARRETT }, Status: "Not Started", Priority: "High",
+    Due_Date: shiftDay(local(o.now).day, 1), Description: o.text
+  };
+  if (o.deal) { task.What_Id = { id: o.deal }; task.$se_module = "Deals"; }
+  const made = await call("POST", "v8/Tasks", { data: [task] });
+  if (!made[0] || made[0].code !== "SUCCESS") throw new Error("Zoho didn't accept the task");
+}
+
+// Makes the deal. Zoho's own automations run here on purpose: one of them adds
+// the job number to the name. None of them writes to the customer.
+// o: { account, name, type, contact, technician, now }
+async function makeDeal(o, call) {
+  // Sent twice, or sent again after the connection dropped: use the one already made.
+  const same = (await call("GET", "v8/Accounts/" + o.account + "/Deals?fields=Deal_Name,Stage,Created_Time&per_page=20&sort_by=Created_Time&sort_order=desc")).find(function (d) {
+    return o.now - Date.parse(d.Created_Time) < 12 * 3600000 && isOpen(d) && (d.Deal_Name === o.name || String(d.Deal_Name).indexOf(o.name + " - ") === 0);
+  });
+  if (same) return { id: String(same.id), again: true };
+  const deal = {
+    Deal_Name: o.name, Account_Name: { id: o.account }, Layout: { id: JOBS_LAYOUT }, Pipeline: "Jobs", Stage: "Active", Workorder_Item_Type: o.type,
+    Activity_Status: "Ready", Deal_Invoice_Status: "TBD", Priority: "High", Owner: { id: GARRETT },
+    Description: APPROVE + "Made by " + o.technician + " from the time log on " + shortDay(local(o.now).day) + " at " + clock(o.now) + " for an after-hours or last-minute job."
+  };
+  if (o.contact) deal.Contact_Name = { id: o.contact };
+  const made = await call("POST", "v8/Deals", { data: [deal] });
+  const id = made[0] && made[0].code === "SUCCESS" && made[0].details && String(made[0].details.id || "");
+  if (!id) return { problem: "Zoho didn't accept the new job" + (made[0] && made[0].message ? " (" + made[0].message + ")" : "") + "." };
+  return { id: id, again: false };
+}
+
+// Starts an after-hours job: the deal if it's new, the meeting, and the task
+// for Garrett. o: { account, deal, name, type, contact, start, spot, owner,
+// technician, now, meetings }. Returns { problem } or { deal, meeting, warnings }.
+async function startUrgent(o, call) {
+  const warnings = [];
+  const account = await readAccount(o.account, call);
+  const spot = o.spot || account.spot;
+  if (!spot) return { problem: "This customer has no map location in Zoho. When you get there, come back here and pick I'm there now." };
+  let deal = o.deal;
+  let made = null;
+  if (deal) {
+    const head = await dealHead(deal, call);
+    if (String(head.Account_Name.id) !== o.account) return { problem: "That job is for a different customer." };
+    if (!isOpen(head)) return { problem: "That job is " + head.Stage + " in Zoho." };
+  } else {
+    made = await makeDeal(o, call);
+    if (made.problem) return made;
+    deal = made.id;
+  }
+  let meeting = "";
+  if (!o.meetings.some(function (m) { return m.dealId === deal; })) {
+    let added;
+    try {
+      added = await createMeeting({
+        Event_Title: (account.name || "Customer").slice(0, 180) + UNPLANNED + "Calibrations & Controls",
+        Start_DateTime: zohoTime(o.start), End_DateTime: zohoTime(o.start + UNPLANNED_MIN * 60000),
+        Owner: { id: o.owner }, What_Id: { id: deal }, $se_module: "Deals", Meeting_Venue__s: "Client location",
+        Lat: String(spot.lat), Lon: String(spot.lon), Venue: spot.lat + ", " + spot.lon,
+        Description: "Unplanned: added from the time log by the technician.", $send_notification: false
+      }, call);
+    } catch (e) { added = { problem: e.message + "." }; }
+    if (added.problem) return { problem: (made ? "The job is in Zoho now, but it isn't on your calendar: " : "It isn't on your calendar: ") + added.problem + " Refresh this page and tap the job to try again." };
+    meeting = added.id;
+  }
+  if (made && !made.again) {
+    try {
+      const d = (await call("GET", "v8/Deals/" + deal + "?fields=Stage,Pipeline,Workorder_Item_Type"))[0] || {};
+      if (d.Stage !== "Active" || d.Pipeline !== "Jobs" || d.Workorder_Item_Type !== o.type) warnings.push("The job started, but Zoho didn't keep its stage, pipeline or type. Garrett should check them on the deal.");
+    } catch (e) {} // the task asks Garrett to check the deal anyway
+    try {
+      await addTask({
+        deal: deal, now: o.now, subject: "Approve after-hours job: " + account.name + ", " + o.name,
+        text: o.technician + " made this deal from the time log on " + shortDay(local(o.now).day) + " at " + clock(o.now) + ".\n\nCheck the customer, contact, deal type and PO. To approve it, change Invoice Status from TBD to Billable (or Warranty), then complete this task. It shouldn't be invoiced before that."
+      }, call);
+    } catch (e) { warnings.push("The job started, but the task asking Garrett to approve it didn't save. Let him know."); }
+  }
+  return { deal: deal, meeting: meeting, warnings: warnings };
 }
 
 // ---------- sending a job to Zoho ----------
@@ -1371,13 +1496,13 @@ function addHtml(o) {
     "<meta name=robots content=noindex><title>Another job</title><style>" + STYLE + "</style></head><body><h1>Another job</h1>";
   if (o.problem) return h + "<div class=\"box warn\">" + esc(o.problem) + "</div>" + back + "</body></html>";
   h += "<p>" + esc(o.customer) + "</p>";
-  if (!o.jobs.length) return h + "<div class=box>This customer has no other open jobs in Zoho. If the work is new, the deal has to be made in Zoho first.</div>" + back + "</body></html>";
+  if (!o.jobs.length) return h + "<div class=box>This customer has no other open jobs in Zoho.</div><p><a class=btn href=\"?customer=" + esc(o.account) + "\">Make a new job</a></p>" + back + "</body></html>";
   h += "<section class=waitform><p class=sub>Pick the job. It goes on your Zoho calendar as an unplanned meeting, and your time moves to it. The customer isn't notified.</p>" +
     "<label>Started at<input type=time id=from value=\"" + hourMinute(o.now) + "\"></label>";
   o.jobs.forEach(function (j) {
     h += "<button class=job1 data-add=\"" + esc(j.id) + "\">" + esc(j.name) + "<small>" + esc(j.stage) + "</small></button>";
   });
-  return h + "<p id=msg role=status></p></section><p class=sub>Not listed? The deal has to be made in Zoho first.</p>" + back + "<script nonce=\"" + o.nonce + "\">" +
+  return h + "<p id=msg role=status></p></section><p class=sub>Not listed? <a href=\"?customer=" + esc(o.account) + "\">Make a new job</a> for Garrett to approve.</p>" + back + "<script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg'),all=Array.from(document.querySelectorAll('[data-add]'));function off(x){all.forEach(function(b){b.disabled=x})}" +
     "all.forEach(function(b){b.onclick=function(){var f=document.getElementById('from').value;if(!f){msg.textContent='Fill in when you started.';return}" +
     "if(!confirm('Add this to your Zoho calendar?\\n\\n'+b.firstChild.textContent))return;off(true);msg.textContent='Adding it to Zoho...';" +
@@ -1440,7 +1565,7 @@ function siteHtml(r, o) {
       clock(m.start) + " to " + clock(m.end) + (planned < 57600000 ? " (" + length(planned) + ")" : "")) + "</p>";
   });
   s.places.forEach(function (p) {
-    h += "<h2>" + esc(p.name) + "</h2><p class=sub>Test place <button class=link data-remove=\"" + esc(p.key) + "\">Remove</button></p>";
+    h += "<h2>" + esc(p.name) + "</h2><p class=sub>Saved place, not a job in Zoho <button class=link data-remove=\"" + esc(p.key) + "\">Remove</button></p>";
   });
   if (s.spots.length > 1) h += "<p class=sub>This job has " + s.spots.length + " sites. Being at any of them counts.</p>";
   if (s.wrong.length) {
@@ -1536,6 +1661,51 @@ function shopHtml(o) {
   return h + "<p><a class=btn href=\"?day=" + o.day + "&amp;shop=1\">" + (today ? (list.length ? "Another shop job" : "Shop job") : "Add a shop job I missed") + "</a></p></section>";
 }
 
+const HEAD = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><meta name=robots content=noindex><title>After-hours job</title><style>";
+
+// What both after-hours pages need: a message line, sending, and where he is.
+const URGENT_JS = "var msg=document.getElementById('msg');function say(t){msg.textContent=t;msg.scrollIntoView({block:'center'})}function off(x){document.querySelectorAll('button').forEach(function(b){b.disabled=x})}" +
+  "function post(b){say('Saving...');fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.text().then(function(t){if(r.ok){if(t)alert(t);location.href=location.pathname}else{off(false);say(r.status===400?t:'Something went wrong. Refresh this page to see what is in Zoho before trying again.')}})}).catch(function(){off(false);say('The connection dropped. Refresh this page to see what is in Zoho before trying again.')})}" +
+  "function here(done){off(true);say('Finding where you are...');navigator.geolocation.getCurrentPosition(function(p){done({lat:p.coords.latitude,lon:p.coords.longitude,acc:Math.round(p.coords.accuracy)})},function(){off(false);say('The browser could not get your location. Allow location for this page and try again.')},{enableHighAccuracy:true,timeout:20000})}";
+
+// Step 1: find the customer.
+function urgentHtml(o) {
+  const back = "<p><a class=btn href=\"?\">Back to today</a></p>";
+  let h = HEAD + STYLE + "</style></head><body><h1>After-hours job</h1><section class=waitform><label>Customer or city<input type=search id=q maxlength=60 value=\"" + esc(o.q) + "\"></label><button class=main id=find>Find</button>";
+  if (o.problem) h += "<p>" + esc(o.problem) + "</p>";
+  else if (o.q) h += o.found.length ? "" : "<p>No customer matches. Try fewer letters.</p>";
+  (o.found || []).forEach(function (c) { h += "<a class=\"btn job1 pick1\" href=\"?customer=" + esc(c.id) + "\">" + esc(c.name) + "<small>" + esc(c.city || "No city in Zoho") + "</small></a>"; });
+  h += "</section><details><summary>Customer not in Zoho?</summary><section class=waitform><p class=sub>When you're there, type the name and tap Start. It saves your time at this spot and asks Garrett to add the customer. You can send the time once the job is in Zoho.</p>" +
+    "<label>Customer name<input id=name maxlength=40></label><label>What's wrong and who called<textarea id=about rows=3 maxlength=500></textarea></label><button class=main id=hold>Start</button></section></details><p id=msg role=status></p>";
+  return h + back + "<script nonce=\"" + o.nonce + "\">" + URGENT_JS +
+    "var q=document.getElementById('q');function find(){if(q.value.trim().length<2){say('Type at least 2 letters.');return}location.search='?urgent=1&q='+encodeURIComponent(q.value.trim())}document.getElementById('find').onclick=find;q.onkeydown=function(e){if(e.key==='Enter')find()};" +
+    "document.getElementById('hold').onclick=function(){var n=document.getElementById('name').value.trim();if(!n){say('Type the customer name.');return}here(function(p){post({action:'zoho_hold',name:n,about:document.getElementById('about').value,here:p})})};" +
+    "</script></body></html>";
+}
+
+// Step 2: pick the job, or make one.
+function customerHtml(o) {
+  const back = "<p><a class=btn href=\"?urgent=1\">Another customer</a> <a class=btn href=\"?\">Back to today</a></p>";
+  let h = HEAD + STYLE + "</style></head><body><h1>After-hours job</h1>";
+  if (o.problem) return h + "<div class=\"box warn\">" + esc(o.problem) + "</div>" + back + "</body></html>";
+  h += "<section class=waitform><h2>" + esc(o.name) + "</h2><label>Where are you?<select id=where><option value=here>I'm there now</option><option value=way>I'm on my way</option></select></label>" +
+    "<label id=fromrow>Got here at<input type=time id=from value=\"" + hourMinute(o.now) + "\"></label><p class=sub>Your time runs from when you get there until your phone leaves.</p></section>";
+  h += "<section class=waitform><h3>Open jobs</h3>" + (o.jobs.length ? "" : "<p class=sub>None in Zoho.</p>");
+  o.jobs.forEach(function (j) { h += "<button class=job1 data-deal=\"" + esc(j.id) + "\">" + esc(j.name) + "<small>" + esc(j.stage) + "</small></button>"; });
+  h += "</section><section class=waitform><h3>New job</h3><p class=sub>Garrett gets a task to approve it.</p><label>What's wrong, in a few words<input id=name maxlength=60 placeholder=\"Effluent meter not reading\"></label>" +
+    "<label>Kind of work<select id=type>" + Object.keys(NEW_TYPES).map(function (k) { return "<option value=\"" + k + "\">" + NEW_TYPES[k] + "</option>"; }).join("") + "</select></label>" +
+    "<label>Contact<select id=contact><option value=\"\">Not sure</option>" + o.contacts.map(function (c) { return "<option value=\"" + esc(c.id) + "\"" + (c.id === o.contact ? " selected" : "") + ">" + esc(c.name) + "</option>"; }).join("") + "</select></label>" +
+    "<button class=main id=make>Start new job</button></section><p id=msg role=status></p>";
+  return h + back + "<script nonce=\"" + o.nonce + "\">" + URGENT_JS +
+    "var S=" + (o.spot ? "[" + Number(o.spot.lat) + "," + Number(o.spot.lon) + "]" : "null") + ",w=document.getElementById('where');w.onchange=function(){document.getElementById('fromrow').hidden=w.value==='way'};" +
+    "function miles(p){var r=Math.PI/180,a=Math.pow(Math.sin((p.lat-S[0])*r/2),2)+Math.cos(S[0]*r)*Math.cos(p.lat*r)*Math.pow(Math.sin((p.lon-S[1])*r/2),2);return 7918*Math.asin(Math.sqrt(a))}" +
+    "function start(b){b.action='zoho_urgent';b.account='" + esc(o.id) + "';b.from=document.getElementById('from').value;if(w.value==='way'){off(true);post(b);return}if(!b.from){say('Fill in when you got here.');return}" +
+    "here(function(p){if(S&&miles(p)>1&&!confirm('Zoho has this customer '+miles(p).toFixed(1)+' miles from where you are. Are you at the job now?')){off(false);say('Pick I\\'m on my way, or check the customer.');return}b.here=p;post(b)})}" +
+    "document.querySelectorAll('[data-deal]').forEach(function(b){b.onclick=function(){start({deal:b.dataset.deal})}});" +
+    "document.getElementById('make').onclick=function(){var n=document.getElementById('name').value.trim();if(n.length<4){say('Type a few words about the job.');return}start({name:n,type:document.getElementById('type').value,contact:document.getElementById('contact').value})};" +
+    "</script></body></html>";
+}
+
 // The list of in-house jobs to start, or to add time to.
 function shopListHtml(o) {
   const today = o.day === local(o.now).day;
@@ -1595,6 +1765,7 @@ function sendHtml(o) {
     calibration: "A calibration, so working time isn't charged.", warranty: "Warranty work, so nothing is charged.", hourly: "Hourly work" + (o.prices ? ", at " + cost : "") + "."
   })[o.kind] + "</p></section>";
   if (o.planned) h += "<div class=box>Planned for the whole job: " + length(o.planned) + "." + (o.before ? " Already in Time / Parts: " + length(o.before) + "." : "") + "</div>";
+  if (o.approve) h += "<div class=box>Garrett still has to approve this job. You can send your time now.</div>";
   if (/^closed/i.test(o.stage || "")) h += "<div class=\"box warn\"><b>This deal is " + esc(o.stage) + ".</b> New lines won't be on an invoice that was already made.</div>";
   if (o.source === "none") h += "<div class=\"box warn\"><b>There are " + o.deals + " jobs at this site.</b> No job was picked, so no working line is ticked. Go back and add when you started each job, or tick the lines for this one and fix the times.</div>";
   if (o.source === "calendar") h += "<div class=\"box warn\"><b>Check these times.</b> There are " + o.deals + " jobs at this site and none was picked, so the time is split by the meeting times in Zoho.</div>";
@@ -1727,7 +1898,7 @@ const STYLE = "*{box-sizing:border-box}body{margin:0 auto;max-width:560px;paddin
   "#map{height:58vh;min-height:320px;border-radius:8px;background:#e4e9ed;z-index:0}.dot,.num{display:inline-block;border-radius:99px;font-style:normal;color:#fff}.dot{width:12px;height:12px;margin:0 5px 0 8px}.dot:first-child{margin-left:0}" +
   ".num{min-width:28px;height:28px;line-height:26px;padding:0 6px;text-align:center;font-weight:700;font-size:14px;border:1px solid #fff;flex:none;white-space:nowrap}.job{background:#0b5cad}.place{background:#2c6e49}.stop:not(tr){background:#b04a00}.none{background:#6b7785}" +
   ".event{display:flex;gap:10px;align-items:center;width:100%;text-align:left;margin-top:8px;color:#17212b}.pin{background:none;border:0}.pin .num{position:absolute;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5)}.leaflet-container{font:inherit}" +
-  ".btn.main{display:block;text-align:center;margin:12px 0}.line{border:1px solid #9fb0c0;border-radius:8px;padding:10px 12px;margin:12px 0}.line.off{background:#f3f5f7}[hidden]{display:none!important}.jobs{border-top:1px solid #d5dde4;margin-top:8px}.job1{width:100%;margin:6px 0;text-align:left;font-weight:600}.onjob{margin:6px 0;padding:10px 14px;border-radius:8px;background:#2c6e49;color:#fff;font-weight:600}.onjob small{color:#fff}.main:disabled{background:#6b7785;border-color:#6b7785}.check{display:flex!important;gap:10px;align-items:center;min-height:44px;color:#17212b!important;font-weight:600}.check input{width:22px!important;min-height:22px!important;height:22px;margin:0!important;flex:none}";
+  ".btn.main{display:block;text-align:center;margin:12px 0}.line{border:1px solid #9fb0c0;border-radius:8px;padding:10px 12px;margin:12px 0}.line.off{background:#f3f5f7}[hidden]{display:none!important}.jobs{border-top:1px solid #d5dde4;margin-top:8px}.job1{width:100%;margin:6px 0;text-align:left;font-weight:600}.onjob{margin:6px 0;padding:10px 14px;border-radius:8px;background:#2c6e49;color:#fff;font-weight:600}.onjob small{color:#fff}.pick1{display:block;text-decoration:none}.pick1 small{display:block}.main:disabled{background:#6b7785;border-color:#6b7785}.check{display:flex!important;gap:10px;align-items:center;min-height:44px;color:#17212b!important;font-weight:600}.check input{width:22px!important;min-height:22px!important;height:22px;margin:0!important;flex:none}";
 
 function pageHtml(o) {
   o = Object.assign({}, o, { now: minute(o.now) });
@@ -1756,10 +1927,10 @@ function pageHtml(o) {
   if (o.day === today && o.shift) {
     h += "<div class=\"box shift\"><b>Saving your location since " + clock(o.shift.start) + "</b><p>This doesn't start time on a job. It turns off by itself at " + clock(o.shift.limit) + ".</p>" +
       "<button class=main data-shift=shift_stop>Stop saving my location</button></div>";
-  } else if (o.day === today && !isWorkTime(o.now)) {
-    h += "<div class=box><button class=main data-shift=shift_start>Save my location after hours</button><p class=sub>For evening or weekend work that isn't on your Zoho calendar. It saves where you were and when. It doesn't start time on a job.</p></div>";
-  } else if (o.day === today) {
-    h += "<details class=box><summary>Working past 7 PM on something not on the calendar?</summary><button class=main data-shift=shift_start>Save my location after hours</button><p class=sub>It saves where you were and when. It doesn't start time on a job.</p></details>";
+  }
+  if (o.day === today) {
+    h += "<section><h2>After hours or last minute</h2><p class=sub>For a job that isn't on your calendar.</p><p><a class=btn href=\"?urgent=1\">After-hours job</a></p>" +
+      (o.shift ? "" : "<details><summary>Only save my location</summary><button data-shift=shift_start>Save my location after hours</button><p class=sub>It saves where you were and when. It doesn't start time on a job.</p></details>") + "</section>";
   }
   const waiting = o.day === today && (o.waits || []).find(function (w) { return !w.end; });
   if (waiting) {
@@ -1799,7 +1970,7 @@ function pageHtml(o) {
   });
   h += "</table></details><details><summary>Phone setup</summary><p>Install OwnTracks first, then tap this on the phone that will be tracked.</p>" +
     "<p><a class=btn href=\"" + esc(o.setup) + "\">Set up OwnTracks</a></p></details>";
-  h += "<p class=sub>Nothing goes to Zoho until you tap Send to Zoho, add another job or start a shop job. No one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, around your Zoho job meetings on any day, and after you tap Save my location after hours. They are deleted after " + KEEP_DAYS + " days.</p>";
+  h += "<p class=sub>Nothing goes to Zoho until you tap Send to Zoho, add another job, or start a shop or after-hours job. No one is messaged. Locations are saved Monday to Friday, 6 AM to 7 PM, around your Zoho job meetings on any day, and after you tap Save my location after hours. They are deleted after " + KEEP_DAYS + " days.</p>";
   return h + "<script src=\"/src/vendor/leaflet/leaflet.js\" nonce=\"" + o.nonce + "\"></script><script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg');" +
     "function send(b){return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){msg.textContent='That did not save. Try again.';alert('That did not save. Try again.');document.querySelectorAll('[data-remove]').forEach(function(b){b.textContent='Remove'})})}" +
@@ -1909,7 +2080,7 @@ async function dayMeetings(store, user, day, event) {
 
 // One day's visits, matched to Zoho.
 async function readDay(store, user, day, now, event) {
-  const points = await readPoints(store, user, day);
+  const points = await readPoints(store, user, day, event);
   const meetings = (await dayMeetings(store, user, day, event)).filter(function (m) { return !m.shop; });
   await addRemoteSites(meetings, zohoGet);
   return {
@@ -1943,6 +2114,7 @@ async function sendPlan(d, dealId, day, now, technician, call) {
   });
   const weekend = /^S/.test(local(dayStart(day)).weekday);
   return {
+    approve: String(deal.Description || "").indexOf(APPROVE) === 0 && deal.Deal_Invoice_Status === "TBD",
     deal: dealId, dealName: deal.Deal_Name || "", stage: deal.Stage, kind: kind, price: read[1], deals: ids.length, source: split.source, early: split.early, unplanned: r.site.meetings.some(function (m) { return m.dealId === dealId && m.unplanned; }), lines: lines,
     rows: deal.Time_Tracker.filter(function (x) { return x.Start && local(Date.parse(x.Start)).day === day; }),
     unsure: r.visits.some(function (v) { return v.arriveUnsure || v.leaveUnsure || v.left === null; }),
@@ -1986,14 +2158,28 @@ async function shopPlan(d, dealId, day, technician, call) {
   };
 }
 
-async function readPoints(store, user, day) {
-  return (await listKeys(store, "point/" + user + "/" + day + "/")).map(readPointKey).filter(Boolean).sort(function (a, b) { return a.at - b.at; });
+async function readPoints(store, user, day, event) {
+  const keys = (await listKeys(store, "point/" + user + "/" + day + "/")).map(function (k) { return k.split("/").pop(); }).concat(recentPins(event));
+  return Array.from(new Set(keys)).map(readPointKey).filter(function (p) { return p && local(p.at).day === day; }).sort(function (a, b) { return a.at - b.at; });
+}
+
+// "I'm there now" saves where he is from the page itself, so his time starts
+// without waiting for the phone app to check in.
+function recentPins(event) {
+  const m = /(?:^|;\s*)tt_pins=([0-9_.~-]*)/.exec((event && event.headers && event.headers.cookie) || "");
+  return m ? m[1].split("~").filter(Boolean) : [];
+}
+
+async function savePins(store, user, spot, times, event) {
+  const keys = times.map(function (at) { return pointKey(user, { at: at, lat: spot.lat, lon: spot.lon, acc: spot.acc }); });
+  for (const k of keys) await store.set(k, "1");
+  return "tt_pins=" + recentPins(event).concat(keys.map(function (k) { return k.split("/").pop(); })).slice(-6).join("~") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict";
 }
 
 async function readShopDay(store, user, day, now, event) {
   return {
     meetings: await dayMeetings(store, user, day, event),
-    shop: shopTime(await readShop(store, user, day, recentShop(event)), await readPoints(store, user, day), day, now)
+    shop: shopTime(await readShop(store, user, day, recentShop(event)), await readPoints(store, user, day, event), day, now)
   };
 }
 
@@ -2079,6 +2265,7 @@ async function addAction(store, who, msg, event, now) {
     return refuse(e.message + ". Check your Zoho calendar before trying again.");
   }
   if (added) await store.set("added/" + who.user + "/" + day + "/" + added, "1");
+  if (added) await store.delete("plan/" + who.user + "/" + day); // the phone's saving hours follow the new meeting
   for (const w of (await readWaits(store, who.user, day, recentWait)).filter(function (x) { return !x.end && x.deal !== deal; })) {
     await saveWait(store, who.user, Object.assign({}, w, { end: Math.max(start, w.start + 60000) }), now, recentWait);
   }
@@ -2118,9 +2305,102 @@ async function shopPick(store, who, msg, event, now) {
     trouble = e.message + ".";
   }
   if (added) await store.set("added/" + who.user + "/" + day + "/" + added, "1");
+  if (added) await store.delete("plan/" + who.user + "/" + day); // the phone's saving hours follow the new meeting
   const done = trouble ? refuse("Your time is saved, but the job isn't on your Zoho calendar: " + trouble + " Go back to the day to see it.") : answer(200, "application/json", "{\"ok\":true}");
   done.multiValueHeaders = { "Set-Cookie": [rememberAdded(event, day, added), rememberShop(recent)] };
   return done;
+}
+
+function privatePage(html, nonce) {
+  return answer(200, "text/html; charset=utf-8", html, {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  });
+}
+
+async function showUrgent(q) {
+  const nonce = crypto.randomBytes(16).toString("base64");
+  const o = { q: String(q || "").trim().slice(0, 60), nonce: nonce, found: [] };
+  if (o.q) try { o.found = await findCustomers(o.q, zohoCall); } catch (e) { o.problem = "Couldn't search Zoho: " + e.message + ". Try again."; }
+  return privatePage(urgentHtml(o), nonce);
+}
+
+async function showCustomer(id, now) {
+  const nonce = crypto.randomBytes(16).toString("base64");
+  let o;
+  try { o = await customerJobs(id, zohoCall); } catch (e) { o = { problem: "Couldn't read this customer from Zoho: " + e.message + ". Refresh to try again." }; }
+  return privatePage(customerHtml(Object.assign(o, { now: now, nonce: nonce })), nonce);
+}
+
+// Where the browser says he is, or null when it's too rough to use.
+function readHere(h) {
+  if (!h || typeof h.lat !== "number" || typeof h.lon !== "number" || Math.abs(h.lat) > 90 || Math.abs(h.lon) > 180) return null;
+  const acc = Math.max(1, Math.round(Number(h.acc) || 0));
+  return acc <= MAX_ACCURACY_M ? { lat: h.lat, lon: h.lon, acc: acc } : null;
+}
+
+const ROUGH = "Your phone's location is too rough right now. Step outside or wait a moment, then try again.";
+
+async function urgentAction(store, who, msg, event, now) {
+  const refuse = function (text) { return answer(400, "text/plain; charset=utf-8", text); };
+  const day = local(now).day;
+  const id = /^\d{1,25}$/;
+  const deal = String(msg.deal || "");
+  const name = String(msg.name || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!id.test(String(msg.account || "")) || (deal && !id.test(deal)) || (msg.contact && !id.test(String(msg.contact)))) return refuse("Pick a customer and a job.");
+  if (!deal && (name.length < 4 || !NEW_TYPES[msg.type])) return refuse("Type a few words about the job.");
+  const here = readHere(msg.here);
+  if (msg.here && !here) return refuse(ROUGH);
+  if (here && !/^([01]\d|2[0-3]):[0-5]\d$/.test(msg.from || "")) return refuse("Fill in when you got here.");
+  const start = here ? localTime(day, msg.from) : minute(now);
+  if (start > now) return refuse("That time hasn't happened yet.");
+  let done;
+  try {
+    done = await startUrgent({
+      account: String(msg.account), deal: deal, name: name, type: msg.type, contact: String(msg.contact || ""), start: start, spot: here,
+      owner: PEOPLE[who.user].id, technician: PEOPLE[who.user].technician, now: now, meetings: await dayMeetings(store, who.user, day, event)
+    }, zohoCall);
+  } catch (e) {
+    return refuse(e.message + ". Refresh this page to see what is in Zoho before trying again.");
+  }
+  if (done.problem) return refuse(done.problem);
+  const added = done.meeting ? done.meeting + "_" + done.deal : "";
+  if (added) await store.set("added/" + who.user + "/" + day + "/" + added, "1");
+  if (added) await store.delete("plan/" + who.user + "/" + day); // the phone's saving hours follow the new meeting
+  const cookies = [rememberAdded(event, day, added)];
+  if (here) {
+    cookies.push(await savePins(store, who.user, here, [start, now], event));
+    const recent = recentPicks(event);
+    const recentWait = recentWaits(event);
+    await pickAction(store, who.user, { action: "job_save", day: day, deal: done.deal, from: msg.from }, now, recent, recentWait);
+    cookies.push(rememberPicks(recent));
+  }
+  const ok = answer(200, "text/plain; charset=utf-8", done.warnings.join(" "));
+  ok.multiValueHeaders = { "Set-Cookie": cookies };
+  return ok;
+}
+
+// The customer isn't in Zoho: keep his time at this spot under the name, and
+// ask Garrett to set it up. Once the job has a meeting at this spot, the two match.
+async function holdAction(store, who, msg, event, now) {
+  const refuse = function (text) { return answer(400, "text/plain; charset=utf-8", text); };
+  const name = String(msg.name || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  const here = readHere(msg.here);
+  if (!name) return refuse("Type the customer name.");
+  if (!here) return refuse(ROUGH);
+  await store.set("place/" + who.user + "/" + [here.lat.toFixed(5), here.lon.toFixed(5), Buffer.from(name).toString("hex")].join("_"), "1");
+  const recent = recentShifts(event);
+  await shiftAction(store, who.user, { action: "shift_start" }, now, recent);
+  let text = "";
+  try {
+    await addTask({
+      now: now, subject: "Set up new customer and job: " + name,
+      text: PEOPLE[who.user].technician + " started an after-hours job on " + shortDay(local(now).day) + " at " + clock(now) + " for a customer that isn't in Zoho.\n\nCustomer: " + name + "\nWhat he wrote: " + (String(msg.about || "").trim().slice(0, 500) || "Nothing") +
+        "\nLocation: " + here.lat.toFixed(5) + ", " + here.lon.toFixed(5) + "\n\nAdd the customer with that location, the deal, and a meeting for that day with " + PEOPLE[who.user].technician + " as the host. Then he can send his time."
+    }, zohoCall);
+  } catch (e) { text = "Your time is being saved, but the task for Garrett didn't save. Let him know about this customer."; }
+  const ok = answer(200, "text/plain; charset=utf-8", text);
+  ok.multiValueHeaders = { "Set-Cookie": [rememberShift(recent), await savePins(store, who.user, here, [now], event)] };
+  return ok;
 }
 
 async function showPage(store, who, event, now) {
@@ -2133,11 +2413,13 @@ async function showPage(store, who, event, now) {
   if (shopPage) return showShop(store, who, now, day);
   const add = String((event.queryStringParameters || {}).add || "");
   if (/^\d{1,25}$/.test(add)) return showAdd(store, who, event, now, add);
+  const customer = String((event.queryStringParameters || {}).customer || "");
+  if (/^\d{1,25}$/.test(customer)) return showCustomer(customer, now);
+  if ((event.queryStringParameters || {}).urgent === "1") return showUrgent(event.queryStringParameters.q);
   const allPoints = await listKeys(store, "point/" + who.user + "/");
   const oldest = shiftDay(today, -KEEP_DAYS);
   await Promise.all(allPoints.filter(function (k) { return k.split("/")[2] < oldest; }).map(function (k) { return store.delete(k); }));
-  const points = allPoints.filter(function (k) { return k.split("/")[2] === day; }).map(readPointKey).filter(Boolean)
-    .sort(function (a, b) { return a.at - b.at; });
+  const points = await readPoints(store, who.user, day, event);
   const oldWaits = (await listKeys(store, "wait/" + who.user + "/")).concat(await listKeys(store, "waitnote/" + who.user + "/"), await listKeys(store, "sent/" + who.user + "/"), await listKeys(store, "job/" + who.user + "/"), await listKeys(store, "added/" + who.user + "/"), await listKeys(store, "shop/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; });
   await Promise.all(oldWaits.map(function (k) { return store.delete(k); }));
   const oldOther = (await listKeys(store, "plan/" + who.user + "/")).filter(function (k) { return k.split("/")[2] < oldest; })
@@ -2207,6 +2489,8 @@ async function handler(event) {
         rememberWaits(recentWait)["Set-Cookie"]] };
       return done;
     }
+    if (msg.action === "zoho_urgent") return urgentAction(store, who, msg, event, now);
+    if (msg.action === "zoho_hold") return holdAction(store, who, msg, event, now);
     if (msg.action === "zoho_shop") return shopPick(store, who, msg, event, now);
     if (String(msg.action).indexOf("shop_") === 0) {
       const recent = recentShop(event);
@@ -2219,7 +2503,7 @@ async function handler(event) {
       const recent = recentShifts(event);
       await shiftAction(store, who.user, msg, now, recent);
       return answer(200, "application/json", "{\"ok\":true}", {
-        "Set-Cookie": "tt_shift=" + recent.slice(-6).join(".") + "; Max-Age=180; Path=/.netlify/functions/time-tracker; HttpOnly; Secure; SameSite=Strict"
+        "Set-Cookie": rememberShift(recent)
       });
     }
     if (msg.action === "remove_place" && String(msg.key).indexOf("place/" + who.user + "/") === 0) {
@@ -2230,8 +2514,8 @@ async function handler(event) {
   }
   // Anything else the app sends is accepted and ignored, or it would retry forever.
   if (msg && msg._type === "location") {
-    await saveLocation(store, who.user, msg, now, function (day) {
-      return zohoMeetings(PEOPLE[who.user].id, day, MEETING_MARGIN_H * 3600000);
+    await saveLocation(store, who.user, msg, now, async function (day) {
+      return zohoMeetings(PEOPLE[who.user].id, day, MEETING_MARGIN_H * 3600000, (await readAdded(store, who.user, day, {})).map(function (x) { return x.id; }));
     });
   }
   return answer(200, "application/json", "[]");
@@ -2244,6 +2528,7 @@ exports._test = {
   pointKey: pointKey, readPointKey: readPointKey, saveWait: saveWait, readWaits: readWaits, waitAction: waitAction, waitingTime: waitingTime, scheduledStart: scheduledStart, localTime: localTime, hourMinute: hourMinute,
   readShifts: readShifts, runningShift: runningShift, shiftAction: shiftAction, meetingWindows: meetingWindows,
   readShop: readShop, shopAction: shopAction, awayFrom: awayFrom, shopTime: shopTime, shopTotal: shopTotal, shopJobs: shopJobs, addShopMeeting: addShopMeeting, shopPlan: shopPlan, shopListHtml: shopListHtml,
+  findCustomers: findCustomers, customerJobs: customerJobs, makeDeal: makeDeal, startUrgent: startUrgent, readHere: readHere, urgentHtml: urgentHtml, customerHtml: customerHtml,
   openJobs: openJobs, addMeeting: addMeeting, addHtml: addHtml, readPicks: readPicks, pickAction: pickAction, splitJobs: splitJobs, onTheJob: onTheJob, draftLines: draftLines, dealKind: dealKind, draftNote: draftNote, readLines: readLines, zohoTime: zohoTime, sendJob: sendJob, sendPlan: sendPlan, sendHtml: sendHtml,
   setupLink: setupLink, mapData: mapData, pageHtml: pageHtml
 };

@@ -751,6 +751,46 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     assert(/tap Done/.test((await go([Object.assign({}, s1, { end: 0 })], z)).problem)); assert(/never stopped/.test((await go([Object.assign({}, s1, { end: 0 })], z, 34)).problem)); assert((await go([], z)).problem);
     const h = t.sendHtml(Object.assign(p, { day: DAY, nonce: "n", planned: 45 * 60000 })); assert(h.indexOf("Planned for the whole job: 45 min") > 0); assert(h.indexOf("id=note") < 0);
   });
+  const urgent = function (more) {
+    const z = Object.assign({ writes: [], deals: [{ id: "5", Deal_Name: "Old meter - 100", Stage: "Active", Created_Time: "2026-12-01T09:00:00-06:00", Contact_Name: { id: "71", name: "Pat" } }, { id: "6", Deal_Name: "Done - 99", Stage: "Closed/Invoiced", Created_Time: "2026-11-01T09:00:00-06:00" }], spot: "45.1, -93.2" }, more);
+    z.call = async function (method, where, data) {
+      if (method === "POST") { z.writes.push({ where: where, data: data }); if (z.fail === where) throw new Error("Zoho answered with error 500");
+        if (where === "v8/Deals") z.deals.unshift({ id: "50", Deal_Name: data.data[0].Deal_Name + " - 5200", Stage: "Active", Pipeline: z.wrong || data.data[0].Pipeline, Workorder_Item_Type: data.data[0].Workorder_Item_Type, Created_Time: t.zohoTime(at(20)) });
+        return [{ code: "SUCCESS", details: { id: where === "v8/Deals" ? "50" : "90" } }]; }
+      if (where.indexOf("/search?") > 0) return [{ id: "11", Account_Name: "B <plant>", Billing_City: "Hills", Billing_State: "MN" }, { id: "10", Account_Name: "Acme" }];
+      if (where.indexOf("/Contacts?") > 0) return [{ id: "72", Full_Name: "Sam" }, { id: "71", Full_Name: "Pat" }];
+      if (where.indexOf("/Deals?") > 0) return z.deals;
+      if (where.indexOf("v8/Deals/") === 0) { const d = z.deals.find(function (x) { return where.indexOf("v8/Deals/" + x.id + "?") === 0; }); return d ? [Object.assign({ Account_Name: { id: "10", name: "Acme" } }, d)] : []; }
+      return [{ id: "10", Account_Name: "Acme", Latitude_Longitude: z.spot }];
+    };
+    return z;
+  };
+  const night = function (more) { return Object.assign({ account: "10", deal: "", name: "Effluent meter down", type: "T - shoot", contact: "71", start: at(19, 40), spot: { lat: 45.2, lon: -93.3, acc: 10 }, owner: "77", technician: "Brad White", now: at(20), meetings: [] }, more); };
+  await test("after hours: find the customer, their open jobs and who called last", async function () {
+    const z = urgent(); assert.deepStrictEqual((await t.findCustomers("ac", z.call)).map(function (c) { return c.name + "|" + c.city; }), ["Acme|", "B <plant>|Hills, MN"]); assert.deepStrictEqual(await t.findCustomers(" a ", z.call), []);
+    const c = await t.customerJobs("10", z.call); assert.deepStrictEqual(c.jobs.map(function (j) { return j.id; }), ["5"]); assert.strictEqual(c.contact, "71"); assert.strictEqual(z.writes.length, 0);
+    const h = t.urgentHtml({ q: "x", nonce: "n", found: await t.findCustomers("ac", z.call) }); assert(h.indexOf("B &#60;plant&#62;") > 0 && h.indexOf("B <plant>") < 0);
+    assert(t.customerHtml(Object.assign(c, { now: at(20), nonce: "n" })).indexOf('value="71" selected') > 0);
+  });
+  await test("after hours: a new job makes the deal, his meeting and Garrett's approval task", async function () {
+    const z = urgent(); const r = await t.startUrgent(night(), z.call);
+    assert.deepStrictEqual([r.deal, r.meeting, r.warnings.length], ["50", "90", 0]); assert.deepStrictEqual(z.writes.map(function (w) { return w.where; }), ["v8/Deals", "v8/Events", "v8/Tasks"]);
+    const d = z.writes[0].data; assert(!("trigger" in d)); const x = d.data[0];
+    assert.deepStrictEqual([x.Deal_Name, x.Stage, x.Pipeline, x.Workorder_Item_Type, x.Deal_Invoice_Status, x.Owner.id, x.Contact_Name.id, x.Account_Name.id], ["Effluent meter down", "Active", "Jobs", "T - shoot", "TBD", "3631313000003095001", "71", "10"]);
+    assert(x.Description.indexOf("NEEDS APPROVAL. Made by Brad White") === 0);
+    const m = z.writes[1].data; assert.deepStrictEqual(m.trigger, []); assert.deepStrictEqual([m.data[0].Lat, m.data[0].Lon, m.data[0].Start_DateTime, m.data[0].What_Id.id, m.data[0].$send_notification], ["45.2", "-93.3", "2026-12-28T19:40:00-06:00", "50", false]); assert(!("Participants" in m.data[0]));
+    const k = z.writes[2].data.data[0]; assert.deepStrictEqual([k.Owner.id, k.Due_Date, k.What_Id.id, k.Priority], ["3631313000003095001", "2026-12-29", "50", "High"]); assert(!/\$\d/.test(k.Description));
+  });
+  await test("after hours: sent twice, an open job, on the way, and trouble", async function () {
+    const z = urgent(); await t.startUrgent(night(), z.call); z.writes = []; const again = await t.startUrgent(night({ meetings: [{ dealId: "50" }] }), z.call); assert.strictEqual(again.deal, "50"); assert.strictEqual(z.writes.length, 0);
+    const o = urgent(); const r = await t.startUrgent(night({ deal: "5", spot: null }), o.call); assert.strictEqual(r.deal, "5"); assert.deepStrictEqual(o.writes.map(function (w) { return w.where; }), ["v8/Events"]); assert.strictEqual(o.writes[0].data.data[0].Lat, "45.1");
+    const none = urgent({ spot: null }); assert(/no map location/.test((await t.startUrgent(night({ spot: null }), none.call)).problem)); assert.strictEqual(none.writes.length, 0);
+    const y = urgent(); assert((await t.startUrgent(night({ deal: "6" }), y.call)).problem); assert((await t.startUrgent(night({ deal: "5", account: "12" }), y.call)).problem); assert.strictEqual(y.writes.length, 0);
+    const cal = urgent({ fail: "v8/Events" }); assert(/in Zoho now, but it isn't on your calendar/.test((await t.startUrgent(night(), cal.call)).problem));
+    assert(/didn't keep its stage/.test((await t.startUrgent(night(), urgent({ wrong: "Standard" }).call)).warnings[0]));
+    const task = urgent({ fail: "v8/Tasks" }); const w = await t.startUrgent(night(), task.call); assert.strictEqual(w.deal, "50"); assert(/Let him know/.test(w.warnings[0]));
+    assert.strictEqual(t.readHere({ lat: 45, lon: -93, acc: 900 }), null); assert.strictEqual(t.readHere({ lat: "45", lon: -93 }), null); assert.deepStrictEqual(t.readHere({ lat: 45, lon: -93, acc: 12.4 }), { lat: 45, lon: -93, acc: 12 });
+  });
   await test("sending refuses other websites and bad lines", async function () {
     const body = JSON.stringify({ action: "zoho_send", day: DAY, deal: "1", lines: [] });
     assert.strictEqual((await call("POST", { body: body })).statusCode, 403);
@@ -760,8 +800,8 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
   await test("Zoho is written in one place only, and nothing is ever deleted there", function () {
     const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/time-tracker.js"), "utf8");
     assert.strictEqual((src.match(/zohoapis\.com/g) || []).length, 1);
-    // Time / Parts lines and the unplanned meeting's times; the deal note and that meeting
-    assert.deepStrictEqual(src.match(/call\("(PUT|POST)", "v8\/\w+/g).sort(), ['call("POST", "v8/Deals', 'call("POST", "v8/Events', 'call("PUT", "v8/Deals', 'call("PUT", "v8/Events']);
+    // Time / Parts lines and an added meeting's times; the deal note, a new deal, a meeting, a task
+    assert.deepStrictEqual(src.match(/call\("(PUT|POST)", "v8\/\w+/g).sort(), ['call("POST", "v8/Deals', 'call("POST", "v8/Deals', 'call("POST", "v8/Events', 'call("POST", "v8/Tasks', 'call("PUT", "v8/Deals', 'call("PUT", "v8/Events']);
     assert(!/"(DELETE|PATCH)"|_delete/.test(src));
   });
   console.log(n + " passed");
