@@ -154,6 +154,21 @@ async function run(){
   check("or that nothing was sent yet",/^Not saved yet. Tap the button/.test(ns({}))&&ns({saved:true})===""&&ns({saving:true})===""&&ns({hasWork:false})==="");
   check("a saved asset shows its number and name once",assetSavedTitle("AMD0201","AMD0201 Diff Pressure - US 4","x")==="AMD0201 Diff Pressure - US 4"&&assetSavedTitle("AMD0201","Diff Pressure","x")==="AMD0201 Diff Pressure"&&assetSavedTitle("AMD0201","AMD0200 Diff Pressure","x")==="AMD0201 Diff Pressure"&&assetSavedTitle("","","Pump")==="Pump");
 
+  // ==== Zoho's final name comes back to the form ====
+  var asset={currentAssetId:"9",savedItems:[{id:"9",name:"Diff"}]},internal=false,zName="AMD0009 Diff - US 4",persisted=0;
+  function ast(){return asset;}function isInternalAssetModule(){return internal;}function setAssetInput(i,v){el(i).value=v;}function assetInput(i){return el(i).value.trim();}
+  function waitMs(){return Promise.resolve();}function getEquipmentRecord(){return Promise.resolve({Name:zName,CAC_Asset_ID:"AMD0009"});}function persistAssetSavedVisit(){persisted++;}function renderSavedAssets(){}
+  eval(between(appSrc,"function applyZohoAssetName(","function assetSavedTitle("));
+  el("asset-name").value="Diff";
+  check("Asset Name takes Zoho's name",applyZohoAssetName("9",{Name:"AMD0009 Diff"})&&el("asset-name").value==="AMD0009 Diff");
+  await recheckZohoAssetName("9");check("a later rename in Zoho still lands, on the form and the saved list",el("asset-name").value===zName&&asset.savedItems[0].zohoName===zName&&persisted===1);
+  zName="AMD0009 Other";var rc=recheckZohoAssetName("9");el("asset-name").value="typed";await rc;check("never over what the tech typed since",el("asset-name").value==="typed");
+  rc=recheckZohoAssetName("9");asset.currentAssetId=null;await rc;check("never on the next asset's form",el("asset-name").value==="typed");
+  asset.currentAssetId="9";check("an empty answer changes nothing",applyZohoAssetName("9",null)===false&&applyZohoAssetName("9",{Name:""})===false&&el("asset-name").value==="typed");
+
+  // ==== Range left at 0 to 0 ====
+  check("0 to 0 is no range, so no points at zero",resultsBuildSetup({equipment:{Empty_Distance:0,Span_Distance:0},picklists:{}}).inputs.length===0&&resultsBuildSetup({equipment:{Empty_Distance:0,Span_Distance:2},picklists:{}}).inputs.length===3);
+
   // ==== Rules ====
   var acts=(addSrc.match(/action:"[a-z_]+"/g)||[]).map(function(x){return x.slice(8,-1);}).filter(function(x,i,a){return a.indexOf(x)===i;}).sort().join();
   check("only the known Zoho calls",acts==="activate_equipment_category_layout,create_equipment,find_equipment,get_account_equipment,get_equipment,get_last_results,link_equipment_to_deal,search_equipment_assets",acts);

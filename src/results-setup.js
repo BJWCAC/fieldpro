@@ -130,11 +130,14 @@ function resultsParseSpecAccuracy(text){
 function resultsDivisionLooksLikeDigits(v){return v!==null&&v>=1&&v%1===0;}
 function resultsAssetSpecs(eq){
   eq=eq||{};
+  // Zero and span both 0 (or the same) means nobody entered the range.
+  var zero=resultsParseNum(eq.Empty_Distance),span=resultsParseNum(eq.Span_Distance);
+  if(zero!==null&&zero===span){zero=null;span=null;}
   var div=resultsParseNum(eq.Instrument_Resolution_Increment_Amount),digits=resultsDivisionLooksLikeDigits(div);
   return{
     unit:String(eq.Engineering_Units||"").trim(),
-    zero:resultsParseNum(eq.Empty_Distance),
-    span:resultsParseNum(eq.Span_Distance),
+    zero:zero,
+    span:span,
     outZero:resultsParseNum(eq.PV_Zero),
     outSpan:resultsParseNum(eq.PV_Span),
     accuracy:resultsParseSpecAccuracy(eq.Model_AI_Specs),

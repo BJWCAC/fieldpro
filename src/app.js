@@ -8201,6 +8201,24 @@ function assetNotSavedText(st){
   return "Not saved yet. Tap the button above to send it to Zoho.";
 }
 // "AMD0001 Diff Pressure - US 1" once, whether or not Zoho's name has the number yet.
+// Zoho writes the final name after every save, from the function, building,
+// designator, brand and type. Puts it in Asset Name, and looks once more a few
+// seconds later in case Zoho was still working. Never over something the tech
+// typed since, or on another asset's form.
+function applyZohoAssetName(equipmentId,rec){
+  if(isInternalAssetModule()||!rec||!rec.Name||ast().currentAssetId!==equipmentId)return false;
+  var n=el("asset-name");if(!n||n.value===rec.Name)return false;
+  setAssetInput("asset-name",rec.Name);
+  return true;
+}
+function recheckZohoAssetName(equipmentId){
+  var was=assetInput("asset-name");
+  return waitMs(5000).then(function(){return getEquipmentRecord(equipmentId);}).then(function(rec){
+    if(assetInput("asset-name")!==was||!applyZohoAssetName(equipmentId,rec))return;
+    var item=ast().savedItems.find(function(a){return a.id===equipmentId;});
+    if(item){item.name=rec.Name;item.zohoName=rec.Name;item.cacId=item.cacId||rec.CAC_Asset_ID||"";persistAssetSavedVisit(ast().savedItems);renderSavedAssets();}
+  }).catch(function(e){console.log("recheckZohoAssetName",e);});
+}
 function assetSavedTitle(cacId,zohoName,formName){
   var amd=String(cacId||"").trim(),n=String(zohoName||formName||"Asset").trim();
   if(amd)n=n.replace(/^(AMD|IA)\d+\s*/i,"").trim();
@@ -9800,6 +9818,7 @@ async function saveAssetToZoho(){
     var fetched=await fetchEquipmentCacIdWithRetry(equipmentId);
     var equipmentRec=fetched.rec;
     var cacId=fetched.cacId||"";
+    applyZohoAssetName(equipmentId,equipmentRec);
     if(cacId){
       if(isInternalAssetModule())setAssetInput("asset-ia-id",cacId);
       else{
@@ -9879,6 +9898,7 @@ async function saveAssetToZoho(){
     assetStatus(warn?okMsg+" Issue: "+warn:okMsg,!!warn);
     if(!cacId&&!isInternalAssetModule())assetStatus(el("asset-status").textContent+" Its AMD number isn't back yet.",true);
     showToast((cacId||"Asset")+" saved to Zoho",4000);
+    if(!isInternalAssetModule())recheckZohoAssetName(equipmentId);
   }catch(e){assetStatus("Asset save failed: "+e.message,true);showToast("Asset save failed",5000);}
   finally{ast().saving=false;updateAssetSaveState();}
 }
