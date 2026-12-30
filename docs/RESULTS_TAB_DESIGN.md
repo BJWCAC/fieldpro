@@ -276,7 +276,7 @@ Used when there is no previous Certificate, and to check a copied setup against 
 
 - `Model_AI_Specs` is AI-written free text. A value read from it is shown as **From asset spec — confirm** and is never saved without the tech's confirmation.
 - Recommended Zoho change: add **Accuracy %** and **Accuracy Basis** (`Span` / `Reading`) fields to `Equipments` (division already exists). Once confirmed on a visit, CapStone writes them back so the next visit does not read free text.
-- `Instrument_Resolution_Increment_Amount` is the asset's division. On AMD3126 it holds `3`, while CERT1709 used a Division of `0`, so asset values may not be clean. Show it for confirmation; never apply it silently.
+- `Instrument_Resolution_Increment_Amount` is the asset's division. On AMD3126 it holds `3`, while CERT1709 used a Division of `0`, so asset values may not be clean. Show it for confirmation; never apply it silently. **v439 (2026-12-29):** the field often holds a count of digits. Of the last 200 assets with a value, 143 hold a whole number from 1 to 8, such as 3 on pH meters. A whole number of 1 or more is shown but never filled in, and has a **Use** button for a scale that really reads in whole units.
 
 ## Tolerance source
 

@@ -259,6 +259,8 @@ async function run(){
   check("no Division reminder for a required resolution",flow().indexOf("Division is normally 0")<0);
   check("a draft from a newer CapStone is not opened",(stores.results_drafts["draft:D1:a2"]={key:"draft:D1:a2",v:3,dealId:"D1",assetId:"a2"},A.resultsDraft=null,await resultsOpenAsset("a2"),A.resultsDraft===null));
 
+  check("an unconfirmed digit count is cleared from an older draft; a confirmed value stays",resultsUpgradeDraft({setup:{inputs:[],outputs:[],division:{value:3,from:"asset",confirmed:false}}}).setup.division.value===null&&resultsUpgradeDraft({setup:{inputs:[],outputs:[],division:{value:3,from:"asset",confirmed:true}}}).setup.division.value===3);
+
   // ==== Never writes to Zoho or WorkDrive ====
   check("no proxy, Zoho or WorkDrive call in this file",!/zohoProxyFetch|fetchWithTimeout|\bfetch\(|workdrive_|["'](POST|PUT|PATCH|DELETE)["']|localStorage\s*\./.test(readSrc));
   check("the page loads it after setup",html.indexOf("results-setup.js")<html.indexOf("results-readings.js?v="));

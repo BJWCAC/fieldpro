@@ -6,7 +6,7 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 
 ```text
 Last updated: 2026-12-29
-Current live version: v438
+Current live version: v439
 Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=435
 ```
 
@@ -36,6 +36,7 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
+| v439 | — | **Results: a digit count on the asset record is no longer used as a Division.** 143 of the last 200 assets with a Division Size hold a whole number from 1 to 8 (3 on pH meters, 4 on flow meters). It is shown, not filled in, with a **Use** button. The box says it is a number in the instrument's unit, not a percentage. |
 | v438 | — | **Results setup: Division is in the Tolerance card**, with the % and basis (Brad, 2026-12-29). It was in Specs. |
 | v437 | — | **Results: As Found readings (screen 4) and Photo check.** Start As Found walks the points in order, input and output together. Each reading is typed or read from a photo and confirmed on Photo check before it counts. In/out of tolerance uses Zoho's own rule, last visit and drift show under the point, and a Division other than 0 with a % gets a reminder (not for scales or a required resolution). Every value and photo saves on the phone at once and a reload reopens the same point. No Zoho or WorkDrive writes. Number boxes that ask for the number pad now get it. `tests/results-readings.js`. |
 | v436 | — | **A report only uses its own deal's equipment and text.** The Mortenson report (deal 5083) named a Pulsar saved the day before on ECOLAB deal 4520: the report and the parts lookup read every asset saved "this visit". Each saved asset now records its deal; a report and the parts lookup use only saved assets for the report's deal, and the Assets form only when it is provably for that deal (customer Assets, deal mode). Entries with no deal (account-only, or saved before v436) and Internal Assets are never used. Changing deals keeps Assets Saved This Visit, each line naming its deal. Capture shows **Equipment in this report:** above Generate. A copied report that still has the first deal's text says who it was written for and cannot be saved to Zoho until regenerated (old copies are caught by comparing with the original still on the phone); History shows **Regenerate Before Saving**. Internal, Customer and Other copies each get their own Zoho note with their own PDF link: the Report ID line names the copy (`CapStone Report ID: r123 (Customer Copy)`), the `Report Copy:` line is checked too, and a `Last updated:` line sits under it. A report saved before v436 has its single note filed under the copy that note says it is; notes already in Zoho are untouched until that report is saved again. No proxy or Zoho field change. Tests: `tests/report-right-deal.js` |
