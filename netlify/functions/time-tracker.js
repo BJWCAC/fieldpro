@@ -53,8 +53,10 @@ const LATE_TAP_MIN = 15;     // a first job picked later than this after arrivin
 const QUIET_MIN = 30;        // longer without word from the phone: the time is unsure
 
 // Who may use it. "id" is the Zoho user id: a meeting's Owner is the tech.
+// prices: sees dollar amounts. Only Brad and Garrett (Brad, 2026-12-29). Leave it
+// out for everyone else: their pages must not hold an amount anywhere, scripts included.
 const PEOPLE = {
-  brad: { name: "Brad", id: "3631313000000183017", tid: "bw", technician: "Brad White" }
+  brad: { name: "Brad", id: "3631313000000183017", tid: "bw", technician: "Brad White", prices: true }
 };
 
 // ---------- time ----------
@@ -1096,10 +1098,31 @@ const SHOP_STAGES = ["Active", "Received", "Waiting for Parts", "Backlog", "Need
 
 async function shopJobs(call) {
   const criteria = "((Pipeline:equals:InHouse Lab)and(Stage:in:" + SHOP_STAGES.join(",") + "))";
-  const deals = await call("GET", "v8/Deals/search?per_page=200&fields=Deal_Name,Stage,Account_Name&criteria=" + encodeURIComponent(criteria));
-  return deals.map(function (d) { return { id: String(d.id), name: d.Deal_Name || "", stage: d.Stage || "", customer: (d.Account_Name && d.Account_Name.name) || "" }; })
-    .filter(function (d) { return SHOP_STAGES.indexOf(d.stage) >= 0; })
-    .sort(function (a, b) { return SHOP_STAGES.indexOf(a.stage) - SHOP_STAGES.indexOf(b.stage) || a.customer.localeCompare(b.customer); });
+  const deals = await call("GET", "v8/Deals/search?per_page=200&fields=Deal_Name,Stage,Account_Name,Created_Time&criteria=" + encodeURIComponent(criteria));
+  const jobs = deals.map(function (d) {
+    return { id: String(d.id), name: d.Deal_Name || "", stage: d.Stage || "", customer: (d.Account_Name && d.Account_Name.name) || "", made: Date.parse(d.Created_Time) || 0, received: 0 };
+  }).filter(function (d) { return SHOP_STAGES.indexOf(d.stage) >= 0; });
+  // The deal has no received date, but Zoho keeps when each stage began.
+  let missed = false;
+  const ask = jobs.filter(function (j) { return j.stage !== "Awaiting Unit"; });
+  for (let i = 0; i < ask.length; i += 8) {
+    await Promise.all(ask.slice(i, i + 8).map(async function (j) {
+      try {
+        const times = (await call("GET", "v8/Deals/" + j.id + "/Stage_History?fields=Stage,Modified_Time&per_page=200"))
+          .filter(function (x) { return x.Stage === "Received"; }).map(function (x) { return Date.parse(x.Modified_Time); }).filter(Boolean);
+        if (times.length) j.received = Math.min.apply(null, times);
+      } catch (e) { missed = true; }
+    }));
+  }
+  jobs.sort(oldestFirst);
+  jobs.missed = missed;
+  return jobs;
+}
+
+// First in, first out: units with a received date by that date, then the rest
+// by when the deal was made.
+function oldestFirst(a, b) {
+  return (a.received ? 0 : 1) - (b.received ? 0 : 1) || (a.received || a.made) - (b.received || b.made);
 }
 
 // Puts a shop job on his own calendar. It has no map location, so it is never
@@ -1525,16 +1548,24 @@ function shopListHtml(o) {
   h += "<section class=waitform><p class=sub>" + (today ? "Tap the job you're starting. " : "Fill in the times, then tap the job. ") + "It goes on your Zoho calendar if it isn't there yet. The customer isn't notified.</p>" +
     "<div class=two><label>Started<input type=time id=from value=\"" + (today ? hourMinute(o.now) : "") + "\"></label><label>Stopped<input type=time id=to></label></div>" +
     (today ? "<p class=sub>Leave Stopped empty if you're starting now.</p>" : "");
-  const item = function (j) {
-    return "<button class=job1 data-pick=\"" + esc(j.id) + "\">" + esc(j.customer || "No customer") + "<small>" + esc(j.name) + "</small><small>" + esc(j.stage) + "</small></button>";
-  };
-  const here = o.jobs.filter(function (j) { return j.stage !== "Awaiting Unit"; });
-  const coming = o.jobs.filter(function (j) { return j.stage === "Awaiting Unit"; });
-  h += here.map(item).join("");
-  if (coming.length) h += "<details><summary>Unit not here yet in Zoho (" + coming.length + ")</summary>" + coming.map(item).join("") + "</details>";
+  const count = function (stage) { return o.jobs.filter(function (j) { return j.stage === stage; }).length; };
+  const here = o.jobs.length - count("Awaiting Unit");
+  h += "</section><section class=waitform><div class=two><label>Stage<select id=stage><option value=here>Open jobs (" + here + ")</option>" +
+    SHOP_STAGES.filter(count).map(function (x) { return "<option>" + esc(x) + "</option>"; }).join("") + "<option value=all>All (" + o.jobs.length + ")</option></select></label>" +
+    "<label>Sort<select id=sort><option value=old>Oldest first</option><option value=new>Newest first</option></select></label></div>" +
+    (o.jobs.missed ? "<p class=sub>Some received dates couldn't be read from Zoho, so the order may be off. Refresh to try again.</p>" : "") + "<div id=jobs>";
+  o.jobs.forEach(function (j) {
+    const days = Math.floor((o.now - j.received) / 86400000);
+    h += "<button class=job1 data-pick=\"" + esc(j.id) + "\" data-stage=\"" + esc(j.stage) + "\" data-in=\"" + (j.received ? 1 : 0) + "\" data-at=\"" + (j.received || j.made) + "\">" + esc(j.customer || "No customer") + "<small>" + esc(j.name) + "</small><small>" + esc(j.stage) + ". " +
+      (j.received ? "<b>Received " + shortDay(local(j.received).day) + (days > 0 ? ", " + days + (days === 1 ? " day ago" : " days ago") : ", today") + "</b>" : "No received date. Deal made " + shortDay(local(j.made).day)) + "</small></button>";
+  });
+  h += "</div>";
   return h + "<p id=msg role=status></p></section>" + missing + back + "<script nonce=\"" + o.nonce + "\">" +
     "var msg=document.getElementById('msg'),all=Array.from(document.querySelectorAll('[data-pick]'));function off(x){all.forEach(function(b){b.disabled=x})}" +
     "function say(t){msg.textContent=t;msg.scrollIntoView({block:'center'})}" +
+    "var box=document.getElementById('jobs'),st=document.getElementById('stage'),so=document.getElementById('sort');function keep(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}" +
+    "function list(){var n=so.value==='new'?-1:1;all.slice().sort(function(a,b){return b.dataset.in-a.dataset.in||n*(a.dataset.at-b.dataset.at)}).forEach(function(b){b.hidden=!(st.value==='all'||(st.value==='here'?b.dataset.stage!=='Awaiting Unit':b.dataset.stage===st.value));box.appendChild(b)})}" +
+    "[[st,'ttstage'],[so,'ttsort']].forEach(function(x){var v=keep(x[1]);if(v&&Array.from(x[0].options).some(function(o){return o.value===v}))x[0].value=v;x[0].onchange=function(){keep(x[1],x[0].value);list()}});list();" +
     "all.forEach(function(b){b.onclick=function(){var f=document.getElementById('from').value,t=document.getElementById('to').value;if(!f){say('Fill in when you started.');return}" +
     "off(true);say('Saving...');fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'zoho_shop',day:'" + o.day + "',deal:b.dataset.pick,from:f,to:t})})" +
     ".then(function(r){return r.text().then(function(x){if(r.ok){location.href=location.pathname+'?day=" + o.day + "'}else{off(false);say(r.status===400?x:'Something went wrong. Go back to the day to see what was saved.')}})})" +
@@ -1558,9 +1589,10 @@ function sendHtml(o) {
   let h = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">" +
     "<meta name=robots content=noindex><title>Send to Zoho</title><style>" + STYLE + "</style></head><body><h1>Send to Zoho</h1><p>" + dayName(o.day) + "</p>";
   if (o.problem) return h + "<div class=\"box warn\">" + esc(o.problem) + "</div>" + back + "</body></html>";
-  const cost = "$" + o.price + "/hour";
+  // Without prices the page says charged or not, never how much.
+  const cost = o.prices ? "$" + Number(o.price) + "/hour" : "Regular rate";
   h += "<section><h2>" + esc(o.dealName) + "</h2><p class=sub>" + ({
-    calibration: "A calibration, so working time goes in at $0.", warranty: "Warranty work, so everything goes in at $0.", hourly: "Hourly work, at " + cost + "."
+    calibration: "A calibration, so working time isn't charged.", warranty: "Warranty work, so nothing is charged.", hourly: "Hourly work" + (o.prices ? ", at " + cost : "") + "."
   })[o.kind] + "</p></section>";
   if (o.planned) h += "<div class=box>Planned for the whole job: " + length(o.planned) + "." + (o.before ? " Already in Time / Parts: " + length(o.before) + "." : "") + "</div>";
   if (/^closed/i.test(o.stage || "")) h += "<div class=\"box warn\"><b>This deal is " + esc(o.stage) + ".</b> New lines won't be on an invoice that was already made.</div>";
@@ -1581,7 +1613,7 @@ function sendHtml(o) {
     return "<div class=\"line waitform" + (on ? "" : " off") + "\"><label class=check><input type=checkbox data-on" + (on ? " checked" : "") + ">Send this line</label>" +
       (l && l.taken ? "<p class=sub>Some of this time is already in Zoho.</p>" : "") +
       "<div class=two><label>From<input type=time data-from value=\"" + (l ? hourMinute(l.from) : "") + "\"></label><label>To<input type=time data-to value=\"" + (l ? hourMinute(l.to) : "") + "\"></label></div>" +
-      "<label>Charge<select data-charge><option value=1" + (l && l.charge ? " selected" : "") + ">" + cost + "</option><option value=0" + (l && l.charge ? "" : " selected") + ">No charge ($0)</option></select></label>" +
+      "<label>Charge<select data-charge><option value=1" + (l && l.charge ? " selected" : "") + ">" + cost + "</option><option value=0" + (l && l.charge ? "" : " selected") + ">No charge</option></select></label>" +
       "<label>Description (the customer may see this)<textarea data-text rows=2 maxlength=255>" + esc(l ? l.text : o.shop ? "Shop labor" : "On-site labor") + "</textarea></label></div>";
   }
   const fresh = o.lines.filter(function (l) { return !l.taken; });
@@ -1598,15 +1630,15 @@ function sendHtml(o) {
     h += "<div class=waitform><label>Deal note (for CAC, not on the invoice). Leave empty for none.<textarea id=note rows=7 maxlength=2000>" + esc(o.note) + "</textarea></label></div>";
   }
   if (o.unplanned) h += "<p class=sub>This job is " + (o.shop ? "a shop" : "an unplanned") + " meeting on your Zoho calendar. Sending also sets that meeting to these times.</p>";
-  h += "<p id=sum></p>" + (o.rateNote ? "<p class=sub>" + esc(o.rateNote) + "</p>" : "") +
+  h += "<p id=sum></p>" + (o.rateNote ? "<p class=sub>" + esc(o.prices ? o.rateNote : "Weekend or long day. The office sets the rate.") + "</p>" : "") +
     "<button class=main id=go>Send to Zoho</button><p id=msg role=status></p></section>" + back;
   return h + "<script nonce=\"" + o.nonce + "\">" +
-    "var P=" + Number(o.price) + ",go=document.getElementById('go'),msg=document.getElementById('msg'),sum=document.getElementById('sum');" +
+    "var P=" + (o.prices ? Number(o.price) : 0) + ",go=document.getElementById('go'),msg=document.getElementById('msg'),sum=document.getElementById('sum');" +
     "function q(e,s){return e.querySelector(s)}function min(v){var a=v.split(':');return a.length===2?a[0]*60+ +a[1]:NaN}" +
     "function hm(m){return m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':'')}" +
     "function read(){return Array.from(document.querySelectorAll('.line')).filter(function(l){return q(l,'[data-on]').checked}).map(function(l){return{from:q(l,'[data-from]').value,to:q(l,'[data-to]').value,charge:q(l,'[data-charge]').value==='1',text:q(l,'[data-text]').value}})}" +
     "function add(){var a=0,c=0,x=read();document.querySelectorAll('.line').forEach(function(l){l.classList.toggle('off',!q(l,'[data-on]').checked)});x.forEach(function(l){var m=min(l.to)-min(l.from);if(m>0){a+=m;if(l.charge)c+=m}});" +
-    "sum.innerHTML='<b>'+hm(a)+' in all</b><br>'+(c?hm(c)+' charged, $'+(c/60*P).toFixed(2):'Nothing charged');go.disabled=!x.length}" +
+    "sum.innerHTML='<b>'+hm(a)+' in all</b><br>'+(c?hm(c)+' charged'+(P?', $'+(c/60*P).toFixed(2):''):'Nothing charged');go.disabled=!x.length}" +
     "document.querySelectorAll('.line').forEach(function(l){l.oninput=add});add();" +
     "go.onclick=function(){go.disabled=true;go.textContent='Sending...';msg.textContent='';var n=document.getElementById('note');" +
     "fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'zoho_send',day:'" + o.day + "',deal:'" + esc(o.deal) + "',lines:read(),note:n?n.value:''})})" +
@@ -1695,7 +1727,7 @@ const STYLE = "*{box-sizing:border-box}body{margin:0 auto;max-width:560px;paddin
   "#map{height:58vh;min-height:320px;border-radius:8px;background:#e4e9ed;z-index:0}.dot,.num{display:inline-block;border-radius:99px;font-style:normal;color:#fff}.dot{width:12px;height:12px;margin:0 5px 0 8px}.dot:first-child{margin-left:0}" +
   ".num{min-width:28px;height:28px;line-height:26px;padding:0 6px;text-align:center;font-weight:700;font-size:14px;border:1px solid #fff;flex:none;white-space:nowrap}.job{background:#0b5cad}.place{background:#2c6e49}.stop:not(tr){background:#b04a00}.none{background:#6b7785}" +
   ".event{display:flex;gap:10px;align-items:center;width:100%;text-align:left;margin-top:8px;color:#17212b}.pin{background:none;border:0}.pin .num{position:absolute;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5)}.leaflet-container{font:inherit}" +
-  ".btn.main{display:block;text-align:center;margin:12px 0}.line{border:1px solid #9fb0c0;border-radius:8px;padding:10px 12px;margin:12px 0}.line.off{background:#f3f5f7}.jobs{border-top:1px solid #d5dde4;margin-top:8px}.job1{width:100%;margin:6px 0;text-align:left;font-weight:600}.onjob{margin:6px 0;padding:10px 14px;border-radius:8px;background:#2c6e49;color:#fff;font-weight:600}.onjob small{color:#fff}.main:disabled{background:#6b7785;border-color:#6b7785}.check{display:flex!important;gap:10px;align-items:center;min-height:44px;color:#17212b!important;font-weight:600}.check input{width:22px!important;min-height:22px!important;height:22px;margin:0!important;flex:none}";
+  ".btn.main{display:block;text-align:center;margin:12px 0}.line{border:1px solid #9fb0c0;border-radius:8px;padding:10px 12px;margin:12px 0}.line.off{background:#f3f5f7}[hidden]{display:none!important}.jobs{border-top:1px solid #d5dde4;margin-top:8px}.job1{width:100%;margin:6px 0;text-align:left;font-weight:600}.onjob{margin:6px 0;padding:10px 14px;border-radius:8px;background:#2c6e49;color:#fff;font-weight:600}.onjob small{color:#fff}.main:disabled{background:#6b7785;border-color:#6b7785}.check{display:flex!important;gap:10px;align-items:center;min-height:44px;color:#17212b!important;font-weight:600}.check input{width:22px!important;min-height:22px!important;height:22px;margin:0!important;flex:none}";
 
 function pageHtml(o) {
   o = Object.assign({}, o, { now: minute(o.now) });
@@ -1972,7 +2004,7 @@ async function showSend(store, who, event, now, day, dealId, shop) {
   } catch (e) {
     plan = { problem: "Couldn't read this job from Zoho: " + e.message + ". Refresh to try again." };
   }
-  return answer(200, "text/html; charset=utf-8", sendHtml(Object.assign(plan, { day: day, nonce: nonce })), {
+  return answer(200, "text/html; charset=utf-8", sendHtml(Object.assign(plan, { day: day, nonce: nonce, prices: PEOPLE[who.user].prices === true })), {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   });
 }

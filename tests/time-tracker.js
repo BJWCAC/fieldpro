@@ -708,19 +708,31 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const open = bench(at(8), 0, [point(7, 50)], 34); assert(open.open); assert.deepStrictEqual(kept(open), []);
   });
   const inHouse = function (more) {
-    const z = Object.assign({ writes: [], deals: [{ id: "1", Deal_Name: "Gauge <1>", Stage: "Awaiting Unit", Account_Name: { name: "Zed" }, Pipeline: "InHouse Lab" }, { id: "2", Deal_Name: "Meter", Stage: "Active", Account_Name: { name: "Acme" }, Pipeline: "InHouse Lab" }, { id: "3", Deal_Name: "Field", Stage: "Active", Pipeline: "Jobs" }, { id: "4", Deal_Name: "Q", Stage: "Quote Sent.", Pipeline: "InHouse Lab" }] }, more);
+    const z = Object.assign({ writes: [], deals: [{ id: "1", Deal_Name: "Gauge <1>", Created_Time: "2026-12-01T09:00:00-06:00", Stage: "Awaiting Unit", Account_Name: { name: "Zed" }, Pipeline: "InHouse Lab" }, { id: "2", Deal_Name: "Meter", Created_Time: "2026-12-10T09:00:00-06:00", Stage: "Active", Account_Name: { name: "Acme" }, Pipeline: "InHouse Lab" }, { id: "3", Deal_Name: "Field", Created_Time: "2026-11-01T09:00:00-05:00", Stage: "Active", Pipeline: "Jobs" }, { id: "4", Deal_Name: "Q", Stage: "Quote Sent.", Pipeline: "InHouse Lab" }] }, more);
     z.call = async function (method, where, data) { if (method !== "GET") { z.writes.push(data); return [{ code: "SUCCESS", details: { id: "901" } }]; }
+      if (where.indexOf("Stage_History") > 0) { if (z.noHistory) throw new Error("x"); return where.indexOf("/2/") > 0 ? [{ Stage: "Active", Modified_Time: "2026-12-20T09:00:00-06:00" }, { Stage: "Received", Modified_Time: "2026-12-16T09:00:00-06:00" }, { Stage: "Received", Modified_Time: "2026-12-14T09:01:00-06:00" }] : [{ Stage: "Active", Modified_Time: "2026-11-01T09:00:00-05:00" }]; }
       return where.indexOf("search") > 0 ? z.deals : z.deals.filter(function (d) { return where.indexOf("v8/Deals/" + d.id + "?") === 0; }); };
     return z;
   };
   await test("shop job: the list, and one quiet meeting for him alone", async function () {
-    const z = inHouse(); const jobs = await t.shopJobs(z.call); assert.deepStrictEqual(jobs.map(function (j) { return j.id; }), ["3", "2", "1"]); // no customer first, a unit that is not here last
-    const h = t.shopListHtml({ jobs: jobs, day: DAY, now: at(9), nonce: "n" }); assert(h.indexOf("Gauge &#60;1&#62;") > 0 && h.indexOf("Gauge <1>") < 0); assert(h.indexOf("Unit not here yet in Zoho (1)") > 0);
+    const z = inHouse(); const jobs = await t.shopJobs(z.call); assert.deepStrictEqual(jobs.map(function (j) { return j.id; }), ["2", "3", "1"]); // received first, then by when the deal was made
+    const h = t.shopListHtml({ jobs: jobs, day: DAY, now: at(9), nonce: "n" }); assert(h.indexOf("Gauge &#60;1&#62;") > 0 && h.indexOf("Gauge <1>") < 0); assert(h.indexOf("Open jobs (2)") > 0 && h.indexOf("All (3)") > 0); assert(h.indexOf("Received Dec 14, 13 days ago") > 0 && h.indexOf("No received date. Deal made Nov 1") > 0);
     assert.deepStrictEqual(await t.addShopMeeting({ deal: "2", start: at(9), end: 0, owner: "77" }, z.call), { id: "901" });
     const e = z.writes[0].data[0]; assert.deepStrictEqual(z.writes[0].trigger, []); assert.strictEqual(e.$send_notification, false); assert(!("Participants" in e) && !("Lat" in e) && !("Venue" in e));
     assert.deepStrictEqual([e.Event_Title, e.Start_DateTime, e.End_DateTime, e.Meeting_Venue__s], ["Acme - Shop - Calibrations & Controls", "2026-12-28T09:00:00-06:00", "2026-12-28T10:00:00-06:00", "In-office"]);
     assert(t.pickMeetings([Object.assign({}, e, { What_Id: { id: "2", name: "Meter" } })], at(0), at(24))[0].shop);
     assert((await t.addShopMeeting({ deal: "3", start: at(9), owner: "77" }, z.call)).problem); assert((await t.addShopMeeting({ deal: "4", start: at(9), owner: "77" }, z.call)).problem); assert.strictEqual(z.writes.length, 1);
+  });
+  await test("shop job: trouble reading the received dates is said, and the list still works", async function () {
+    const jobs = await t.shopJobs(inHouse({ noHistory: true }).call); assert.strictEqual(jobs.length, 3); assert(t.shopListHtml({ jobs: jobs, day: DAY, now: at(9), nonce: "n" }).indexOf("order may be off") > 0);
+  });
+  await test("dollar amounts only for those who may see them, scripts included", async function () {
+    for (const type of ["T - shoot", "Calib - Recurr", "Warranty Work"]) {
+      const p = await planFor(fakeZoho([], { type: type, price: 987.65 })); Object.assign(p, { day: DAY, nonce: "n", rateNote: "x" });
+      const tech = t.sendHtml(p); assert(tech.indexOf("987") < 0); assert(!/\$\d/.test(tech)); assert(tech.indexOf("Regular rate") > 0 && tech.indexOf("var P=0,") > 0);
+      const brad = t.sendHtml(Object.assign(p, { prices: true })); assert(brad.indexOf("$987.65/hour") > 0 && brad.indexOf("var P=987.65,") > 0);
+    }
+    const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/time-tracker.js"), "utf8"); assert.strictEqual((src.match(/^  \w+: \{ name:.*prices: true/gm) || []).join().replace(/:.*/, "").trim(), "brad"); // add garrett here, and no one else
   });
   await test("shop job: review page", async function () {
     const m = [Object.assign(jobAt("1", at(8), at(9)), { shop: true })];

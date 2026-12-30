@@ -557,7 +557,8 @@ Checked on finished invoices 2026-12-29: hourly jobs with no quote bill the Time
 
 Replaces the Start / Done button on the deal, which was written but never installed. The phone can't tell what is on the bench, so he taps.
 
-- **Shop job** lists the `InHouse Lab` deals at `Active`, `Received`, `Waiting for Parts`, `Backlog`, `Needs Followup` or `Awaiting Unit` (that one folded away). Tapping one starts it and stops the one before. **Pause** and **Done** stop it; Done opens the review page.
+- **Dollar amounts are for Brad and Garrett only** (Brad, 2026-12-29). Everyone else sees "Regular rate" or "No charge", and no amount reaches their page, scripts included. The same rule holds in CapStone.
+- **Shop job** lists the `InHouse Lab` deals at `Active`, `Received`, `Waiting for Parts`, `Backlog`, `Needs Followup` or `Awaiting Unit` (that one hidden until picked), with a stage filter. **First in, first out** (Brad): sorted by when the deal first reached `Received` in `Stage_History`, oldest first, then the ones that never did (recurring deals start at `Active`) by `Created_Time`. Tapping one starts it and stops the one before. **Pause** and **Done** stop it; Done opens the review page.
 - If he has no meeting for that deal that day, one is added to his calendar: `<customer> - Shop - Calibrations & Controls`, `In-office`, one hour, no map location, no participants, `$send_notification` false, `trigger` empty. **Send to Zoho** sets it to the real times.
 - **The phone corrects forgotten taps.** Leaving the shop for 10 minutes or more is left out, and if he never comes back the time stops there. A phone that is only quiet changes nothing. What was left out always shows.
 - Two people on one job each have their own time.
