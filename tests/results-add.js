@@ -146,6 +146,14 @@ async function run(){
   resetZoho();boot();zoho.eq["300"]=Object.assign({},cp(SRC),{id:"300",CAC_Asset_ID:"AMD0300",Engineering_Units:"PSI"});zoho.rows=[{id:"r300",Assets:{id:"300",name:"AMD0300"}}];
   await refreshResultsDealAssetsOnly();check("an asset added elsewhere arrives with its details, no Refresh needed",A.resultsEquipment["300"]&&A.resultsEquipment["300"].Engineering_Units==="PSI"&&!!A.resultsLast["300"]);
 
+  // ==== The Assets tab says what happened ====
+  eval(between(appSrc,"function assetNotSavedText(","function updateAssetSaveState("));
+  function ns(o){return assetNotSavedText(Object.assign({hasWork:true,missing:[],pendingPrefill:0},o));}
+  check("a blocked save says what is missing, once",ns({missing:["Serial Number","Building","Building"]})==="Not saved yet. Still needed: Serial Number, Building.");
+  check("or that AI fields need a confirm",ns({pendingPrefill:1})==="Not saved yet. Confirm the 1 field AI filled in.");
+  check("or that nothing was sent yet",/^Not saved yet. Tap the button/.test(ns({}))&&ns({saved:true})===""&&ns({saving:true})===""&&ns({hasWork:false})==="");
+  check("a saved asset shows its number and name once",assetSavedTitle("AMD0201","AMD0201 Diff Pressure - US 4","x")==="AMD0201 Diff Pressure - US 4"&&assetSavedTitle("AMD0201","Diff Pressure","x")==="AMD0201 Diff Pressure"&&assetSavedTitle("AMD0201","AMD0200 Diff Pressure","x")==="AMD0201 Diff Pressure"&&assetSavedTitle("","","Pump")==="Pump");
+
   // ==== Rules ====
   var acts=(addSrc.match(/action:"[a-z_]+"/g)||[]).map(function(x){return x.slice(8,-1);}).filter(function(x,i,a){return a.indexOf(x)===i;}).sort().join();
   check("only the known Zoho calls",acts==="activate_equipment_category_layout,create_equipment,find_equipment,get_account_equipment,get_equipment,get_last_results,link_equipment_to_deal,search_equipment_assets",acts);

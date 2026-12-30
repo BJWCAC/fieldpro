@@ -8191,6 +8191,21 @@ async function deleteLoadedAsset(){
     showToast("Asset delete failed",5000);
   }
 }
+// Why the asset isn't saved, in words under the Save button. A gray button alone
+// looked like a finished save on a phone (Brad, 2026-12-30).
+function assetNotSavedText(st){
+  if(st.saving||st.saved||!st.hasWork)return "";
+  if(st.needsExisting)return "Not saved yet. Search for the asset and load it first.";
+  if(st.missing.length)return "Not saved yet. Still needed: "+st.missing.filter(function(m,i,a){return a.indexOf(m)===i;}).join(", ")+".";
+  if(st.pendingPrefill>0)return "Not saved yet. Confirm the "+st.pendingPrefill+" field"+(st.pendingPrefill===1?"":"s")+" AI filled in.";
+  return "Not saved yet. Tap the button above to send it to Zoho.";
+}
+// "AMD0001 Diff Pressure - US 1" once, whether or not Zoho's name has the number yet.
+function assetSavedTitle(cacId,zohoName,formName){
+  var amd=String(cacId||"").trim(),n=String(zohoName||formName||"Asset").trim();
+  if(amd)n=n.replace(/^(AMD|IA)\d+\s*/i,"").trim();
+  return(amd?amd+" ":"")+n;
+}
 function updateAssetSaveState(){
   var missing=markAssetRequiredFields().concat(markDynamicRequiredFields()).concat(markSubformRequiredFields());
   var pendingPrefill=assetPrefillPendingCount();
@@ -8201,6 +8216,11 @@ function updateAssetSaveState(){
     btn.disabled=ast().saving||blocked;
     btn.className="bs-lg"+(ast().saved&&!ast().saving?" saved":"")+(blocked&&!ast().saving?" blocked":"");
     btn.title=needsExisting?"Search and load an existing asset before saving.":(pendingPrefill>0?"Confirm "+pendingPrefill+" AI-prefilled field(s) first":(missing.length?"Complete required fields: "+missing.join(", "):""));
+    var whyBox=el("asset-save-why");
+    if(whyBox){
+      var why=assetNotSavedText({saving:ast().saving,saved:ast().saved,hasWork:assetDraftHasWork(),needsExisting:needsExisting,missing:missing,pendingPrefill:pendingPrefill});
+      whyBox.textContent=why;whyBox.style.display=why?"block":"none";
+    }
     if(!ast().saving)btn.textContent=ast().saved?"Saved":(pendingPrefill>0?"Confirm prefilled fields first":(ast().currentAssetId&&ast().intent==="update"?"Update Existing Asset":(ast().mode==="update"?"Load Existing Asset First":"Save New Asset to Zoho")));
   }
   updateStartNewAssetButton();
@@ -8348,7 +8368,7 @@ function savedAssetOverviewLine(a,i){
   var line=(i+1)+". ";
   if(a.cacId)line+="<strong>"+esc(String(a.cacId).toUpperCase())+"</strong> — ";
   else line+="<span style='color:#92400e'>Pending "+esc(assetIdSearchPrefix())+"#</span> — ";
-  var parts=[a.name||"Asset"];
+  var parts=[assetSavedTitle(a.cacId,a.zohoName,a.name).replace(/^(AMD|IA)\d+\s+/i,"")];
   if(a.model)parts.push(a.model);
   if(a.serial)parts.push("S/N "+a.serial);
   if(a.building)parts.push(a.building);
@@ -9760,7 +9780,7 @@ async function saveAssetToZoho(){
   if(!ast().currentAssetId){
     var searchHint=assetInput("asset-search")||assetInput("asset-serial")||assetInput("asset-model");
     var modLabel=isInternalAssetModule()?"Internal_Assets":"Equipment";
-    if(!confirm("Create a new Zoho "+modLabel+" asset? If this asset may already exist, tap Cancel and search first"+(searchHint?" using: "+searchHint:"")+"."))return;
+    if(!confirm("Create a new Zoho "+modLabel+" asset? If this asset may already exist, tap Cancel and search first"+(searchHint?" using: "+searchHint:"")+".")){assetStatus("Not saved. You tapped Cancel, so nothing went to Zoho. Tap Save again when you're ready.",true);return;}
   }
   ast().saved=false;
   ast().saving=true;var btn=el("asset-save-btn");if(btn){btn.disabled=true;btn.textContent=isInternalAssetModule()?"Saving Internal Asset...":"Saving Asset...";}
@@ -9837,6 +9857,7 @@ async function saveAssetToZoho(){
     fpIdbPutPhotos(assetPhotosForIdbPut(ast().photos));
     var savedItem=ast().savedItems.find(function(a){return a.id===equipmentId;});
     var savedSnap=savedAssetSnapshot(equipmentId,dealLinked,cacId);
+    savedSnap.zohoName=equipmentRec&&equipmentRec.Name||"";
     if(savedItem)Object.assign(savedItem,savedSnap,{dealLinked:savedItem.dealLinked||dealLinked,cacId:cacId||savedItem.cacId,dealIds:assetSavedDealIds(savedItem).concat(assetSavedDealIds(savedSnap)).filter(function(x,i,a){return a.indexOf(x)===i;}),dealName:savedSnap.dealName||savedItem.dealName||"",dealAccount:savedSnap.dealAccount||savedItem.dealAccount||"",dealId:savedSnap.dealId||savedItem.dealId||""});
     else ast().savedItems.push(savedSnap);
     persistAssetSavedVisit(ast().savedItems);
@@ -9848,14 +9869,16 @@ async function saveAssetToZoho(){
     if(specNote)warn=(warn?warn+" ":"")+specNote.trim();
     if(ast().loadedOriginal){ast().loadedOriginal=Object.assign({},ast().loadedOriginal,{cacId:cacId||ast().loadedOriginal.cacId||"",model:assetInput("asset-model"),serial:assetInput("asset-serial"),brand:assetInput("asset-brand"),type:assetInput("asset-type"),building:assetInput("asset-building"),designator:assetInput("asset-designator"),nameplateAdditional:assetPayload({includeBlank:true}).Nameplate_Additional_Info||"",description:assetInput("asset-description")||""});renderAssetHistoryPanel();}
     var okMsg;
+    var savedTitle=assetSavedTitle(cacId,equipmentRec&&equipmentRec.Name,assetInput("asset-name"));
     if(isInternalAssetModule())okMsg="Internal asset saved to Zoho Internal_Assets. Update note added.";
     else okMsg=(ast().linkMode==="account"||!A.sel)
-      ? "Saved to Zoho on "+(assetSaveAccountName()||"account")+" — Equipment record created (no deal linked). Equipment update note added."
+      ? "Saved to Zoho: "+savedTitle+". It is on "+(assetSaveAccountName()||"the account")+", with no deal."
       : (dealLinked
-        ? "Asset saved to Zoho, linked to this Deal, and update notes added to the Asset and Deal. Tap Start New Asset for the next instrument."
-        : "Asset saved to Zoho on "+(assetSaveAccountName()||"account")+". Deal link did not complete — check Pending Sync.");
+        ? "Saved to Zoho: "+savedTitle+". It is on "+(assetSaveAccountName()||"the account")+" and on the deal "+((A.sel&&A.sel.Deal_Name)||"")+"."
+        : "Saved to Zoho: "+savedTitle+". It is on "+(assetSaveAccountName()||"the account")+", but not on the deal yet. That is waiting in Pending Sync.");
     assetStatus(warn?okMsg+" Issue: "+warn:okMsg,!!warn);
-    showToast("Asset saved to Zoho",4000);
+    if(!cacId&&!isInternalAssetModule())assetStatus(el("asset-status").textContent+" Its AMD number isn't back yet.",true);
+    showToast((cacId||"Asset")+" saved to Zoho",4000);
   }catch(e){assetStatus("Asset save failed: "+e.message,true);showToast("Asset save failed",5000);}
   finally{ast().saving=false;updateAssetSaveState();}
 }
