@@ -326,6 +326,8 @@ async function run(){
   check("LS Drawdown opens its placeholder",flowHtml().indexOf("LS Drawdown entry comes in a later update")>=0);
   resultsGoScreen("type");resultsPickType("certificate");resultsStartType();await flush();
   A.resultsDraft.setup.instrumentType="Pressure";
+  var tolCard=flowHtml().split("<div class='card'>").filter(function(c){return c.indexOf("results-tol-pct")>=0;})[0]||"";
+  check("Division is in the same card as the tolerance, once",tolCard.indexOf("id='results-div'")>tolCard.indexOf("results-tol-basis")&&flowHtml().split("id='results-div'").length===2);
   resultsStartAsFound();await flush();
   check("Start As Found is blocked until the spec value is confirmed",resultsUi().mode==="setup"&&A.resultsDraft.setup.tolerance.confirmed===false);
   resultsConfirmTolerance();await flush();
