@@ -508,13 +508,13 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
   });
   // A stand-in for Zoho: keeps the lines and notes, and records every write.
   const fakeZoho = function (rows, more) {
-    const z = Object.assign({ rows: rows || [], notes: [], writes: [], price: 195, type: "Calib - Recurr" }, more);
+    const z = Object.assign({ rows: rows || [], empty: null, notes: [], writes: [], price: 195, type: "Calib - Recurr" }, more);
     z.call = async function (method, where, data) {
       if (method !== "GET") z.writes.push({ method: method, where: where, data: data });
       if (z.fail && z.fail(method, where)) throw new Error("Zoho answered with error 500");
       if (where.indexOf("v8/Products/") === 0) return [{ Unit_Price: z.price }];
       if (where.indexOf("/Notes") > 0) { if (method === "GET") return z.notes; z.notes.push(data.data[0]); return [{ code: "SUCCESS" }]; }
-      if (method === "GET") return [{ Deal_Name: "Deal " + where.split("/").pop(), Stage: "Active", Workorder_Item_Type: z.type, Time_Tracker: where === "v8/Deals/1" ? z.rows : z.other || [] }];
+      if (method === "GET") return [{ Deal_Name: "Deal " + where.split("/").pop(), Stage: "Active", Workorder_Item_Type: z.type, Time_Tracker: (where === "v8/Deals/1" ? z.rows : z.other || []).length ? (where === "v8/Deals/1" ? z.rows : z.other) : z.empty }]; // the real Zoho says null when there are none
       if (where.indexOf("v8/Events/") === 0) return [{ code: "SUCCESS" }];
       data.data[0].Time_Tracker.forEach(function (r) { if (!r.id && !z.lose) z.rows = z.rows.concat([Object.assign({ id: "new" + z.rows.length }, r)]); });
       return [{ code: "SUCCESS" }];
@@ -549,6 +549,10 @@ async function test(name, fn) { await fn(); n++; console.log("ok  " + name); }
     const noNote = fakeZoho([], { fail: function (m) { return m === "POST"; } }); const s = await t.sendJob(job1(), noNote.call);
     assert.strictEqual(s.saved, 2); assert.strictEqual(s.note, "failed"); assert(/note may not have saved/.test(s.warnings[0]));
     assert.strictEqual((await t.sendJob(job1({ note: "" }), fakeZoho().call)).note, "");
+  });
+  await test("a deal with nothing in Time / Parts yet works, but one that doesn't say so is refused", async function () {
+    const z = fakeZoho(); assert.strictEqual((await t.sendJob(job1(), z.call)).saved, 2); assert.strictEqual(z.writes[0].data.data[0].Time_Tracker.length, 2);
+    const odd = fakeZoho([], { empty: undefined }); await assert.rejects(t.sendJob(job1(), odd.call), /Time \/ Parts/); assert.strictEqual(odd.writes.length, 0);
   });
   const planFor = function (z, more) {
     const m = Object.assign(job(), { assets: [], start: at(9), end: at(12), dealId: "1" });

@@ -1272,6 +1272,9 @@ const LABOR_ON_SITE = "3631313000110408064"; // the Labor On-site product that i
 // The whole deal: v8 returns every line of a subform that way.
 async function readDeal(id, call) {
   const deal = (await call("GET", "v8/Deals/" + id))[0];
+  // A deal with no lines yet comes back with null, not an empty list. Only a
+  // deal without the field at all is an answer that can't be trusted.
+  if (deal && deal.Time_Tracker === null) deal.Time_Tracker = [];
   if (!deal || !Array.isArray(deal.Time_Tracker)) throw new Error("Zoho didn't return the deal's Time / Parts");
   return deal;
 }
