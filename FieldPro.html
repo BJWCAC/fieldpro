@@ -9,7 +9,7 @@
 <title>CapStone</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="src/styles.css?v=439"/>
+<link rel="stylesheet" href="src/styles.css?v=440"/>
 
 </head>
 <body autocomplete="off">
@@ -519,7 +519,7 @@
     </div>
     <div class="asset-module-internal" style="display:none;margin-bottom:8px"><label class="lbl" title="Internal Asset Name">IA Name *</label><input id="asset-ia-name" placeholder="Example: Fluke 87V shop meter"/></div>
     <!-- Equipments (Assets tab) core fields -->
-    <div class="asset-module-equipments" style="margin-bottom:8px"><label class="lbl">Asset Name *</label><input id="asset-name" placeholder="Example: Rosemount flow meter"/></div>
+    <div class="asset-module-equipments" style="margin-bottom:8px"><label class="lbl">Asset Name *</label><input id="asset-name" placeholder="Example: Rosemount flow meter"/><div style="font-size:11px;color:var(--dim);margin-top:4px">Zoho writes the final name when you save, from the AMD number, function, building, designator, brand and type. It shows here after the save.</div></div>
     <div class="g2 asset-module-equipments" style="margin-bottom:8px">
       <div><label class="lbl">Asset Category *</label><select id="asset-category"></select></div>
       <div><label class="lbl">Asset Function *</label><select id="asset-function"></select></div>
@@ -572,6 +572,7 @@
     <div class="asset-module-internal" style="display:none;margin-bottom:8px"><label class="lbl">Description</label><textarea id="asset-ia-description" rows="3" placeholder="Notes about this company tool"></textarea></div>
     <div id="asset-prefill-banner" style="display:none;background:#fff7e6;border:1px solid #f0c36d;border-radius:8px;padding:10px;margin-top:10px"></div>
     <div class="g2" style="margin-top:10px"><button class="bs-lg" id="asset-save-btn" onclick="saveAssetToZoho()"><span class="asset-save-btn-label">Save Asset to Zoho</span></button><button class="bb-lg" id="asset-next-btn" onclick="startNewAsset()" style="display:none"><span class="asset-next-btn-label">Start New Asset</span></button></div>
+    <div id="asset-save-why" style="display:none;margin-top:8px;font-size:13px;font-weight:700;color:var(--amber)"></div>
     <div id="asset-status" class="err-box" style="display:none;margin-top:10px"></div>
     <button class="bd-lg" id="asset-delete-btn" onclick="deleteLoadedAsset()" style="display:none;margin-top:10px">Delete Asset from Zoho</button>
     <div id="asset-saved-list" style="display:none;margin-top:12px"></div>
@@ -588,6 +589,7 @@
       <ul>
         <li>Confirm or change the active deal, then let the deal download — or tap <strong>Refresh from Zoho</strong>.</li>
         <li>Scan the AMD label (and nameplate), search, or tap a <strong>To do</strong> row to start that asset. The AMD number picks the asset; the serial is only checked.</li>
+        <li><strong>Add new asset</strong> copies one like it: change the serial number and name, and it goes in Zoho and on this deal. <strong>Add another like this</strong> keeps going for a batch. Needs a signal.</li>
         <li>Pick the result type, then set up the Certificate: Instrument Type, Tolerance Standard, specs, standards used, site temperature and humidity. A value marked <strong>From asset spec — confirm</strong> needs a tap before readings.</li>
         <li>Every change is saved on this phone at once. Leaving the tab or closing the app reopens the same asset; its row shows <strong>In progress</strong>.</li>
         <li><strong>Start As Found</strong> walks the points in order. Type each reading, or tap <strong>Read from photo</strong>, check the numbers against the photo, and tap <strong>Use</strong>. In or out of tolerance shows right away; Zoho's result is the final one. Adjustment and As Left come in the next update.</li>
@@ -624,6 +626,7 @@
       <div id="results-progress-detail" style="font-size:11px;color:var(--dim)"></div>
     </div>
     <button type="button" class="bb-lg bfull" style="margin-bottom:10px" onclick="scanResultsAsset()">Scan label or nameplate</button>
+    <button type="button" class="bw bfull" style="margin-bottom:10px" onclick="resultsAddStart()">Add new asset</button>
     <input id="results-search" type="text" placeholder="Search AMD number, name, or serial" oninput="renderResultsLists()" data-no-auto-advance style="margin-bottom:10px;width:100%;box-sizing:border-box"/>
     <div class="card" style="margin-bottom:10px">
       <div class="stitle" id="results-todo-title">To do</div>
@@ -1285,15 +1288,16 @@
   </div>
 </div>
 
-<script src="src/accounts-map.js?v=439"></script>
-<script src="src/app.js?v=439"></script>
-<script src="src/photo-framing.js?v=439"></script>
-<script src="src/report-links.js?v=439"></script>
-<script src="src/results-setup.js?v=439"></script>
-<script src="src/results-readings.js?v=439"></script>
-<script src="src/notes.js?v=439"></script>
-<script src="src/backup.js?v=439"></script>
-<script src="src/tab-order.js?v=439"></script>
+<script src="src/accounts-map.js?v=440"></script>
+<script src="src/app.js?v=440"></script>
+<script src="src/photo-framing.js?v=440"></script>
+<script src="src/report-links.js?v=440"></script>
+<script src="src/results-setup.js?v=440"></script>
+<script src="src/results-readings.js?v=440"></script>
+<script src="src/results-add.js?v=440"></script>
+<script src="src/notes.js?v=440"></script>
+<script src="src/backup.js?v=440"></script>
+<script src="src/tab-order.js?v=440"></script>
 
 </body>
 </html>

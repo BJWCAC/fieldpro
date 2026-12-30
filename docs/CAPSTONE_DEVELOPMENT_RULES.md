@@ -42,7 +42,7 @@ For the planned **Inbox** tab (Plaud Note Pro / unassigned voice), read `docs/PL
 
 For the **WO** (Work Order) tab, read `docs/WO_TAB_DESIGN.md`. The WO *is* the Zoho Meetings record (Host = technician, Meeting Status defaults to Active). A meeting Zoho sent no status for is read off its date — Active through the end of its own day, then Completed — and that derived status is displayed and filtered on only, never written back to Zoho. Any change to Host matching, status filtering, or start-of-day sort must run `node tests/wo-tab.js`.
 
-For the **Results** tab, read `docs/RESULTS_TAB_DESIGN.md`. The tab writes calibration results into the existing Zoho result modules (Certificates first; Result 1 and LS Drawdown are later slices) — it is not a new CRM module. Screen 1 (deal asset list) is read-only: no Zoho write of any kind belongs in that piece. Screens 2 (scan / result type) and 3 (Certificate setup) live in `src/results-setup.js` and also only read: they use the deal download and save drafts to the phone; any change there must run `node tests/results-setup.js`. Screens 4 (As Found readings) and 5 (Photo check) live in `src/results-readings.js` and save to the phone only: any change there, or to `res:` photo ids or the draft format (`RESULTS_DRAFT_VERSION`, now 2), must run `node tests/results-readings.js`. A `res:` photo can be the only evidence for a reading: only discarding its draft may delete it (`fpIdbDeletePhotos(ids,{results:true})`). Any change to done-count logic, last-result selection, search matching, or the offline line states must run `node tests/results-tab.js`; any change to where or how the Results download is stored must run `node tests/results-storage.js`.
+For the **Results** tab, read `docs/RESULTS_TAB_DESIGN.md`. The tab writes calibration results into the existing Zoho result modules (Certificates first; Result 1 and LS Drawdown are later slices) — it is not a new CRM module. Screen 1 (deal asset list) is read-only: no Zoho write of any kind belongs in that piece. Screens 2 (scan / result type) and 3 (Certificate setup) live in `src/results-setup.js` and also only read: they use the deal download and save drafts to the phone; any change there must run `node tests/results-setup.js`. Screens 4 (As Found readings) and 5 (Photo check) live in `src/results-readings.js` and save to the phone only: any change there, or to `res:` photo ids or the draft format (`RESULTS_DRAFT_VERSION`, now 2), must run `node tests/results-readings.js`. A `res:` photo can be the only evidence for a reading: only discarding its draft may delete it (`fpIdbDeletePhotos(ids,{results:true})`). **Add new asset** on Results is `src/results-add.js`; any change there, to `get_account_equipment`, or to how a like unit's setup is copied must run `node tests/results-add.js`. Any change to done-count logic, last-result selection, search matching, or the offline line states must run `node tests/results-tab.js`; any change to where or how the Results download is stored must run `node tests/results-storage.js`.
 
 ## Consistency checklist for every PR
 
@@ -721,6 +721,7 @@ node tests/results-tab.js
 node tests/results-storage.js
 node tests/results-setup.js
 node tests/results-readings.js
+node tests/results-add.js
 node tests/results-inprogress.js
 node tests/pending-sync.js
 node tests/proxy-key.js

@@ -130,11 +130,14 @@ function resultsParseSpecAccuracy(text){
 function resultsDivisionLooksLikeDigits(v){return v!==null&&v>=1&&v%1===0;}
 function resultsAssetSpecs(eq){
   eq=eq||{};
+  // Zero and span both 0 (or the same) means nobody entered the range.
+  var zero=resultsParseNum(eq.Empty_Distance),span=resultsParseNum(eq.Span_Distance);
+  if(zero!==null&&zero===span){zero=null;span=null;}
   var div=resultsParseNum(eq.Instrument_Resolution_Increment_Amount),digits=resultsDivisionLooksLikeDigits(div);
   return{
     unit:String(eq.Engineering_Units||"").trim(),
-    zero:resultsParseNum(eq.Empty_Distance),
-    span:resultsParseNum(eq.Span_Distance),
+    zero:zero,
+    span:span,
     outZero:resultsParseNum(eq.PV_Zero),
     outSpan:resultsParseNum(eq.PV_Span),
     accuracy:resultsParseSpecAccuracy(eq.Model_AI_Specs),
@@ -621,6 +624,7 @@ async function resultsOpenAsset(assetId,scan,opts){
   resultsUi().mode=d.screen;
   resultsUi().stdPickerOpen=false;
   await resultsLoadPicks();
+  if(typeof resultsLoadLike==="function"&&!d.setup)await resultsLoadLike(dealId,assetId);
   resultsRender();
   return saveResultsDraftNow();
 }
@@ -719,7 +723,8 @@ function resultsPickType(key){
 function resultsStartType(){
   var d=A.resultsDraft;if(!d||!d.resultType)return;
   if(d.resultType==="certificate"){
-    if(!d.setup)d.setup=resultsBuildSetup(resultsCtxFor(d.assetId));
+    // A new asset copied from another starts from that one's setup (src/results-add.js).
+    if(!d.setup)d.setup=(typeof resultsLikeSetup==="function"&&resultsLikeSetup(d.assetId))||resultsBuildSetup(resultsCtxFor(d.assetId));
     d.screen="setup";
   }else d.screen="type_placeholder";
   resultsUi().mode=d.screen;
@@ -815,7 +820,7 @@ function resultsEditUnit(v){var s=resultsSetup();if(!s)return;s.unit={value:Stri
 function resultsEditPoint(kind,idx,v){
   var s=resultsSetup();if(!s)return;
   var list=kind==="out"?s.outputs:s.inputs,p=list[idx];if(!p)return;
-  if(kind==="out")p.applied=resultsParseNum(v);else p.value=resultsParseNum(v);
+  if(kind==="out")p.applied=resultsParseNum(v);else{p.value=resultsParseNum(v);p.start=p.value;}
   resultsRefreshDerived();resultsDraftChanged();
 }
 function resultsEditField(field,v){
@@ -889,6 +894,7 @@ function resultsRender(){
     var amd=(ui.lastScan&&ui.lastScan.amd)||"This asset";
     h+=resultsHtmlMessage(esc(amd)+" isn't on this deal","Adding assets comes in a later update.",resultsBtn("bg bfull","Cancel","resultsBackToList()")+resultsBtn("bw bfull","Retake","resultsStartScan()"));
   }
+  else if(String(mode).indexOf("add_")===0&&typeof resultsAddHtml==="function")h+=resultsAddHtml(mode); // src/results-add.js
   else if(!d){ui.mode="list";if(typeof closeResultsPlaceholder==="function")closeResultsPlaceholder();return;}
   else if(mode==="type")h+=resultsHtmlType(d);
   else if(mode==="type_placeholder")h+=resultsHtmlMessage(esc(resultsTitleFor(d.assetId)),(d.resultType==="ls_drawdown"?"LS Drawdown entry comes in a later update":"Result 1 entry comes in a later update"),resultsBtn("bg bfull","Back to result type","resultsGoScreen('type')")+resultsBtn("bw bfull","Back to list","resultsBackToList()"));
@@ -955,7 +961,7 @@ function resultsFromTag(from,confirmed,onConfirm){
     if(confirmed)return "<span class='results-tag ok'>&#10003; Confirmed</span>";
     return "<span class='results-tag spec'>"+(from==="spec"?"From asset spec — confirm":"From asset record — confirm")+"</span>"+resultsBtn("bb bsm","Confirm",onConfirm);
   }
-  if(from==="last")return "<span class='results-tag'>From last certificate</span>";
+  if(from==="last")return "<span class='results-tag'>"+(resultsSetup()&&resultsSetup().likeAmd?"From "+esc(resultsSetup().likeAmd):"From last certificate")+"</span>";
   if(from==="requirement")return "<span class='results-tag ok'>"+esc(resultsReqTagText(resultsSetup()&&resultsSetup().requirement)||"From the requirement on file")+"</span>";
   return "";
 }
@@ -971,7 +977,7 @@ function resultsHtmlSetup(d){
   var t=s.tolerance||{};
   var h="<div class='card'><div class='results-h'>Certificate setup</div>";
   h+="<div class='results-title'>"+esc(resultsTitleFor(d.assetId))+"</div>";
-  h+="<div class='results-dim'>"+(s.source==="last_certificate"?"Started from the last certificate"+(s.lastCertName?" ("+esc(s.lastCertName)+")":"")+" — readings, notes and status are never copied.":"No previous certificate — started from the asset's specs.")+"</div>";
+  h+="<div class='results-dim'>"+(s.likeAmd?"Started from "+esc(s.likeAmd)+"'s setup, because this asset is new. Check the points and tolerance. Readings are never copied.":s.source==="last_certificate"?"Started from the last certificate"+(s.lastCertName?" ("+esc(s.lastCertName)+")":"")+" — readings, notes and status are never copied.":"No previous certificate — started from the asset's specs.")+"</div>";
   h+=resultsStatusLineHtml();
   h+="</div>";
   if(!itChoices.length||!tsChoices.length)h+="<div class='results-warn'>Picklists aren't downloaded for this deal yet — Refresh from Zoho with signal.</div>";

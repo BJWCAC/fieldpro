@@ -412,7 +412,7 @@ var REPORT_COPY_PREF_KEY="fp_report_copy";
 var REPORT_COPY_SCOPES=["capture","report"];
 var REPORT_COPY_MAX_LEN=60;
 var A={deals:[],sel:null,workOrders:[],wo:null,woStatuses:[],woStatusFilter:[],woModule:"Meetings",woStatusField:"Meeting_Status",woStatusFieldDropped:false,woFrom:"",woTo:"",woHostMode:"mine",woTechFields:[],photos:[],location:null,report:"",reportPhotos:[],reportTechnician:"",dealPdfAttached:false,dealPdfAttachments:{},dealPdfStale:false,reportCopyType:REPORT_COPY_DEFAULT,reportCopyCustom:"",lastSaveResult:null,lastSaveIssue:null,zohoToken:null,recording:false,paused:false,stream:null,mRec:null,videoChunks:[],videoBlob:null,videoId:null,videoMime:"",videoSize:0,videoName:"",audioChunks:[],audioBlob:null,aRec:null,audioId:null,audioMime:"",audioSize:0,transcriptJobId:null,transcriptStatus:"",transcriptTimer:null,videos:[],_recEntry:null,inclPhotos:true,sortF:"Account_Name",sortD:"asc",recordAudio:false,autoSaveZoho:true,autoSavePhonePhotos:true,savingToZoho:false,currentHistoryId:null,zohoNoteId:null,technician:"",technicians:[],assetPhotoDescResolver:null,assetPhotoLabelPhoto:null,assetPhotoLabelResolver:null,assetPhotoLabelRole:ASSET_PHOTO_ROLE_DEFAULT,pendingRetrying:false,pendingRetryTimer:null,lastPendingAutoRetry:0,pendingAiRetrying:false,pendingAiRetryTimer:null,lastPendingAiAutoRetry:0,draftRestored:false,draftTimer:null,historySaveTimer:null,historyOffloadTimer:null,storageFullWarned:false,idbAvailable:false,assetDraftRestored:false,assetDraftTimer:null,equipmentConfig:null,internalAssetConfig:null,assetModule:"equipments",engineeringUnitLookups:null,engineeringUnitLookupsLoading:false,subformOutputTypePicklist:null,subformOutputTypePicklistLoading:false,assetReqHandlersBound:false,inboxPickerItemId:null,dealPickerContext:null,copySourceHistoryId:null,copyDealIds:null,assetAccountsCache:null,parts:[],partsMeta:null,partsLookupRunning:false,asset:{photos:[],lastUploadedPhotoFingerprints:{},saving:false,saved:false,blockDraftSave:false,currentAssetId:null,activeDealKey:"",mode:"add",intent:null,linkMode:"deal",standaloneAccount:null,searchResults:[],loadedOriginal:null,replacementMode:false,savedItems:[],dynamicValues:{},dynamicSuggested:{},dynamicTouched:{},subformRows:[],subformTouched:{},entryStateResetting:false,_draftRestoreFields:null,aiSpecsText:"",aiSpecsKey:"",aiPrefill:{},researching:false},ia:null,resultsDealAssets:[],resultsEquipment:{},resultsLast:{},resultsStandards:{standards:[],useCounts:{},technicianNames:{}},resultsPicklists:{toleranceStandardUsed:[],instrumentType:[],fullfillmentDetails:[]},resultsDealIdLoaded:null,resultsDownload:{status:"idle",assetCount:0,downloadedIndex:0,downloadedAt:null,failedIds:{},failedStages:[]},_resultsShowAll:{todo:false,done:false}};
-var FP_VERSION="439";
+var FP_VERSION="440";
 var MIN_ZOHO_PROXY_BUILD=292;
 var _fpBusyCount=0;
 var _fpActiveBtn=null;
@@ -1911,6 +1911,20 @@ function scanResultsAsset(){
   // Screen 2: src/results-setup.js
   if(typeof resultsStartScan==="function")resultsStartScan();
 }
+// An asset put on the deal since the download (on the Assets tab, or another
+// phone) needs its unit, range and last result too, not only its name.
+async function resultsFetchNewAssets(dealId){
+  var ids=resultsDealAssetIds(A.resultsDealAssets).filter(function(id){return !(A.resultsEquipment||{})[id];}).slice(0,10);
+  if(!ids.length)return;
+  var er=await zohoProxyFetch({action:"get_equipment_batch",ids:ids},ZOHO_FETCH_MS),ej=await er.json();
+  var lr=await zohoProxyFetch({action:"get_last_results",ids:ids},ZOHO_FETCH_MS),lj=await lr.json();
+  if(A.resultsDealIdLoaded!==dealId||!ej||!ej.ok||!ej.data||!lj||!lj.ok||!lj.data)return;
+  A.resultsEquipment=Object.assign({},A.resultsEquipment,resultsSlimEquipment(ej.data));
+  A.resultsLast=Object.assign({},A.resultsLast,resultsSlimLastResults(lj.data));
+  var at=(A.resultsDownload&&A.resultsDownload.downloadedAt)||new Date().toISOString();
+  await fpIdbResultsPutMany([{key:resultsCacheKey("assets",dealId),downloadedAt:at,data:A.resultsEquipment},{key:resultsCacheKey("last",dealId),downloadedAt:at,data:A.resultsLast}]);
+  renderResultsLists();
+}
 async function refreshResultsDealAssetsOnly(){
   if(!A.sel)return;
   var dealId=A.sel.id;
@@ -1929,6 +1943,7 @@ async function refreshResultsDealAssetsOnly(){
     A.resultsDealAssets=rows;
     A.resultsDownload.assetCount=resultsDealAssetIds(rows).length;
     renderResultsLists();
+    await resultsFetchNewAssets(dealId);
   }catch(e){}
 }
 // "Save for this asset" on Certificate setup: writes the asset's own
@@ -8176,6 +8191,39 @@ async function deleteLoadedAsset(){
     showToast("Asset delete failed",5000);
   }
 }
+// Why the asset isn't saved, in words under the Save button. A gray button alone
+// looked like a finished save on a phone (Brad, 2026-12-30).
+function assetNotSavedText(st){
+  if(st.saving||st.saved||!st.hasWork)return "";
+  if(st.needsExisting)return "Not saved yet. Search for the asset and load it first.";
+  if(st.missing.length)return "Not saved yet. Still needed: "+st.missing.filter(function(m,i,a){return a.indexOf(m)===i;}).join(", ")+".";
+  if(st.pendingPrefill>0)return "Not saved yet. Confirm the "+st.pendingPrefill+" field"+(st.pendingPrefill===1?"":"s")+" AI filled in.";
+  return "Not saved yet. Tap the button above to send it to Zoho.";
+}
+// "AMD0001 Diff Pressure - US 1" once, whether or not Zoho's name has the number yet.
+// Zoho writes the final name after every save, from the function, building,
+// designator, brand and type. Puts it in Asset Name, and looks once more a few
+// seconds later in case Zoho was still working. Never over something the tech
+// typed since, or on another asset's form.
+function applyZohoAssetName(equipmentId,rec){
+  if(isInternalAssetModule()||!rec||!rec.Name||ast().currentAssetId!==equipmentId)return false;
+  var n=el("asset-name");if(!n||n.value===rec.Name)return false;
+  setAssetInput("asset-name",rec.Name);
+  return true;
+}
+function recheckZohoAssetName(equipmentId){
+  var was=assetInput("asset-name");
+  return waitMs(5000).then(function(){return getEquipmentRecord(equipmentId);}).then(function(rec){
+    if(assetInput("asset-name")!==was||!applyZohoAssetName(equipmentId,rec))return;
+    var item=ast().savedItems.find(function(a){return a.id===equipmentId;});
+    if(item){item.name=rec.Name;item.zohoName=rec.Name;item.cacId=item.cacId||rec.CAC_Asset_ID||"";persistAssetSavedVisit(ast().savedItems);renderSavedAssets();}
+  }).catch(function(e){console.log("recheckZohoAssetName",e);});
+}
+function assetSavedTitle(cacId,zohoName,formName){
+  var amd=String(cacId||"").trim(),n=String(zohoName||formName||"Asset").trim();
+  if(amd)n=n.replace(/^(AMD|IA)\d+\s*/i,"").trim();
+  return(amd?amd+" ":"")+n;
+}
 function updateAssetSaveState(){
   var missing=markAssetRequiredFields().concat(markDynamicRequiredFields()).concat(markSubformRequiredFields());
   var pendingPrefill=assetPrefillPendingCount();
@@ -8186,6 +8234,11 @@ function updateAssetSaveState(){
     btn.disabled=ast().saving||blocked;
     btn.className="bs-lg"+(ast().saved&&!ast().saving?" saved":"")+(blocked&&!ast().saving?" blocked":"");
     btn.title=needsExisting?"Search and load an existing asset before saving.":(pendingPrefill>0?"Confirm "+pendingPrefill+" AI-prefilled field(s) first":(missing.length?"Complete required fields: "+missing.join(", "):""));
+    var whyBox=el("asset-save-why");
+    if(whyBox){
+      var why=assetNotSavedText({saving:ast().saving,saved:ast().saved,hasWork:assetDraftHasWork(),needsExisting:needsExisting,missing:missing,pendingPrefill:pendingPrefill});
+      whyBox.textContent=why;whyBox.style.display=why?"block":"none";
+    }
     if(!ast().saving)btn.textContent=ast().saved?"Saved":(pendingPrefill>0?"Confirm prefilled fields first":(ast().currentAssetId&&ast().intent==="update"?"Update Existing Asset":(ast().mode==="update"?"Load Existing Asset First":"Save New Asset to Zoho")));
   }
   updateStartNewAssetButton();
@@ -8333,7 +8386,7 @@ function savedAssetOverviewLine(a,i){
   var line=(i+1)+". ";
   if(a.cacId)line+="<strong>"+esc(String(a.cacId).toUpperCase())+"</strong> — ";
   else line+="<span style='color:#92400e'>Pending "+esc(assetIdSearchPrefix())+"#</span> — ";
-  var parts=[a.name||"Asset"];
+  var parts=[assetSavedTitle(a.cacId,a.zohoName,a.name).replace(/^(AMD|IA)\d+\s+/i,"")];
   if(a.model)parts.push(a.model);
   if(a.serial)parts.push("S/N "+a.serial);
   if(a.building)parts.push(a.building);
@@ -9745,7 +9798,7 @@ async function saveAssetToZoho(){
   if(!ast().currentAssetId){
     var searchHint=assetInput("asset-search")||assetInput("asset-serial")||assetInput("asset-model");
     var modLabel=isInternalAssetModule()?"Internal_Assets":"Equipment";
-    if(!confirm("Create a new Zoho "+modLabel+" asset? If this asset may already exist, tap Cancel and search first"+(searchHint?" using: "+searchHint:"")+"."))return;
+    if(!confirm("Create a new Zoho "+modLabel+" asset? If this asset may already exist, tap Cancel and search first"+(searchHint?" using: "+searchHint:"")+".")){assetStatus("Not saved. You tapped Cancel, so nothing went to Zoho. Tap Save again when you're ready.",true);return;}
   }
   ast().saved=false;
   ast().saving=true;var btn=el("asset-save-btn");if(btn){btn.disabled=true;btn.textContent=isInternalAssetModule()?"Saving Internal Asset...":"Saving Asset...";}
@@ -9765,6 +9818,7 @@ async function saveAssetToZoho(){
     var fetched=await fetchEquipmentCacIdWithRetry(equipmentId);
     var equipmentRec=fetched.rec;
     var cacId=fetched.cacId||"";
+    applyZohoAssetName(equipmentId,equipmentRec);
     if(cacId){
       if(isInternalAssetModule())setAssetInput("asset-ia-id",cacId);
       else{
@@ -9822,6 +9876,7 @@ async function saveAssetToZoho(){
     fpIdbPutPhotos(assetPhotosForIdbPut(ast().photos));
     var savedItem=ast().savedItems.find(function(a){return a.id===equipmentId;});
     var savedSnap=savedAssetSnapshot(equipmentId,dealLinked,cacId);
+    savedSnap.zohoName=equipmentRec&&equipmentRec.Name||"";
     if(savedItem)Object.assign(savedItem,savedSnap,{dealLinked:savedItem.dealLinked||dealLinked,cacId:cacId||savedItem.cacId,dealIds:assetSavedDealIds(savedItem).concat(assetSavedDealIds(savedSnap)).filter(function(x,i,a){return a.indexOf(x)===i;}),dealName:savedSnap.dealName||savedItem.dealName||"",dealAccount:savedSnap.dealAccount||savedItem.dealAccount||"",dealId:savedSnap.dealId||savedItem.dealId||""});
     else ast().savedItems.push(savedSnap);
     persistAssetSavedVisit(ast().savedItems);
@@ -9833,14 +9888,17 @@ async function saveAssetToZoho(){
     if(specNote)warn=(warn?warn+" ":"")+specNote.trim();
     if(ast().loadedOriginal){ast().loadedOriginal=Object.assign({},ast().loadedOriginal,{cacId:cacId||ast().loadedOriginal.cacId||"",model:assetInput("asset-model"),serial:assetInput("asset-serial"),brand:assetInput("asset-brand"),type:assetInput("asset-type"),building:assetInput("asset-building"),designator:assetInput("asset-designator"),nameplateAdditional:assetPayload({includeBlank:true}).Nameplate_Additional_Info||"",description:assetInput("asset-description")||""});renderAssetHistoryPanel();}
     var okMsg;
+    var savedTitle=assetSavedTitle(cacId,equipmentRec&&equipmentRec.Name,assetInput("asset-name"));
     if(isInternalAssetModule())okMsg="Internal asset saved to Zoho Internal_Assets. Update note added.";
     else okMsg=(ast().linkMode==="account"||!A.sel)
-      ? "Saved to Zoho on "+(assetSaveAccountName()||"account")+" — Equipment record created (no deal linked). Equipment update note added."
+      ? "Saved to Zoho: "+savedTitle+". It is on "+(assetSaveAccountName()||"the account")+", with no deal."
       : (dealLinked
-        ? "Asset saved to Zoho, linked to this Deal, and update notes added to the Asset and Deal. Tap Start New Asset for the next instrument."
-        : "Asset saved to Zoho on "+(assetSaveAccountName()||"account")+". Deal link did not complete — check Pending Sync.");
+        ? "Saved to Zoho: "+savedTitle+". It is on "+(assetSaveAccountName()||"the account")+" and on the deal "+((A.sel&&A.sel.Deal_Name)||"")+"."
+        : "Saved to Zoho: "+savedTitle+". It is on "+(assetSaveAccountName()||"the account")+", but not on the deal yet. That is waiting in Pending Sync.");
     assetStatus(warn?okMsg+" Issue: "+warn:okMsg,!!warn);
-    showToast("Asset saved to Zoho",4000);
+    if(!cacId&&!isInternalAssetModule())assetStatus(el("asset-status").textContent+" Its AMD number isn't back yet.",true);
+    showToast((cacId||"Asset")+" saved to Zoho",4000);
+    if(!isInternalAssetModule())recheckZohoAssetName(equipmentId);
   }catch(e){assetStatus("Asset save failed: "+e.message,true);showToast("Asset save failed",5000);}
   finally{ast().saving=false;updateAssetSaveState();}
 }

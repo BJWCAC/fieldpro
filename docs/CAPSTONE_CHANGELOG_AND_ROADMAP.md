@@ -5,8 +5,8 @@ Living record of what CapStone has shipped, what is planned next, and what we ha
 **Maintain this file on every meaningful change** — feature PR, bug fix, doc update, field-test finding, or user decision to defer/decline work. Bump the `Last updated` line and add a short entry under the right section. Do not rely on chat history alone.
 
 ```text
-Last updated: 2026-12-29
-Current live version: v439
+Last updated: 2026-12-30
+Current live version: v440
 Test URL: https://BJWCAC.github.io/fieldpro/FieldPro.html?v=435
 ```
 
@@ -36,6 +36,7 @@ Related docs (detail, not status):
 
 | Version | PR | What shipped |
 |---------|-----|--------------|
+| v440 | 303 | **Results: Add new asset.** A range of 0 to 0 no longer makes three points at zero. Copy an asset like it, change the serial and name, and it goes in Zoho and on the deal; **Add another like this** keeps going for a batch. The certificate setup copies too, never readings. Assets added on the Assets tab now arrive in Results with their details. After a save, the Assets tab puts Zoho's final name in **Asset Name**, shows the AMD number, name, customer and deal, and says in words when an asset is **not saved yet** and what is still needed (a gray button said nothing on a phone). `tests/results-add.js`. |
 | v439 | — | **Results: a digit count on the asset record is no longer used as a Division.** 143 of the last 200 assets with a Division Size hold a whole number from 1 to 8 (3 on pH meters, 4 on flow meters). It is shown, not filled in, with a **Use** button. The box says it is a number in the instrument's unit, not a percentage. |
 | v438 | — | **Results setup: Division is in the Tolerance card**, with the % and basis (Brad, 2026-12-29). It was in Specs. |
 | v437 | — | **Results: As Found readings (screen 4) and Photo check.** Start As Found walks the points in order, input and output together. Each reading is typed or read from a photo and confirmed on Photo check before it counts. In/out of tolerance uses Zoho's own rule, last visit and drift show under the point, and a Division other than 0 with a % gets a reminder (not for scales or a required resolution). Every value and photo saves on the phone at once and a reload reopens the same point. No Zoho or WorkDrive writes. Number boxes that ask for the number pad now get it. `tests/results-readings.js`. |
